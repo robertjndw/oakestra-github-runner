@@ -1,6 +1,7 @@
 package controller
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -184,6 +185,21 @@ func (m *Manager) jobCompletedLocked(ctx context.Context, b *poolBook, j *scales
 	return nil
 }
 
+// deleteRunnerLocked deletes the runner's Oakestra service and, only once that succeeded,
+// records the runner as removed. A failed delete is returned for the caller to react to. A
+// failed store write is logged and reported as recorded == false: the runner stays live in the
+// store, so a later pass deletes the service again (a no-op) and retries the write.
+func (m *Manager) deleteRunnerLocked(ctx context.Context, b *poolBook, r *core.Runner) (recorded bool, err error) {
+	if err := m.cfg.Oakestra.DeleteRunner(ctx, r.ServiceID); err != nil {
+		return false, err
+	}
+	if err := m.markRemovedLocked(ctx, b, r); err != nil {
+		m.log.Warn("recording runner removal failed", "runner", r.Name, "error", err)
+		return false, nil
+	}
+	return true, nil
+}
+
 func (m *Manager) markRemovedLocked(ctx context.Context, b *poolBook, r *core.Runner) error {
 	now := m.now()
 	r.State = core.RunnerRemoved
@@ -274,10 +290,7 @@ func newRunnerName() (string, error) {
 }
 
 func (m *Manager) createRunnerLocked(ctx context.Context, b *poolBook) error {
-	image := b.pool.Image
-	if image == "" {
-		image = m.cfg.DefaultImage
-	}
+	image := cmp.Or(b.pool.Image, m.cfg.DefaultImage)
 	if image == "" {
 		return errors.New("no runner image configured")
 	}

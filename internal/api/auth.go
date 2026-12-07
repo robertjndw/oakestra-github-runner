@@ -297,7 +297,7 @@ func claimsFrom(c *gin.Context) (Claims, bool) {
 
 // authenticate guards the /api routes: any valid token may read, everything else needs Admin.
 func (s *server) authenticate(c *gin.Context) {
-	if s.verifier == nil {
+	if s.Verifier == nil {
 		c.Set(claimsKey, Claims{Subject: "anonymous", Roles: []string{AdminRole}})
 		return
 	}
@@ -308,7 +308,7 @@ func (s *server) authenticate(c *gin.Context) {
 		c.Abort()
 		return
 	}
-	claims, err := s.verifier.Verify(c.Request.Context(), raw)
+	claims, err := s.Verifier.Verify(c.Request.Context(), raw)
 	switch {
 	case errors.Is(err, ErrNoKey):
 		c.Header("Retry-After", "5")

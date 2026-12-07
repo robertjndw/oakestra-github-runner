@@ -63,15 +63,16 @@ function CredentialsForm({ initial }: { initial: OakestraStatus }) {
   const [organization, setOrganization] = useState(initial.organization ?? '');
   const [submitted, setSubmitted] = useState(false);
 
-  const errors = {
-    username: submitted && username.trim() === '' ? 'Enter the username.' : undefined,
-    password: submitted && password === '' ? 'Enter the password.' : undefined,
+  const problems = {
+    username: username.trim() === '' ? 'Enter the username.' : undefined,
+    password: password === '' ? 'Enter the password.' : undefined,
   };
+  const errors: Partial<typeof problems> = submitted ? problems : {};
 
   const onSubmit = (event: FormEvent) => {
     event.preventDefault();
     setSubmitted(true);
-    if (username.trim() === '' || password === '') return;
+    if (Object.values(problems).some(Boolean)) return;
     save.mutate(
       {
         username: username.trim(),

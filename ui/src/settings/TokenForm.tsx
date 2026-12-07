@@ -12,7 +12,7 @@ import { useState, type FormEvent } from 'react';
 
 import { useCreateTokenConnection } from '../api/hooks';
 import { READ_ONLY_REASON, useCanWrite } from '../components/permissions';
-import { GITHUB_URL_HELP, GITHUB_URL_PATTERN } from '../lib/validation';
+import { validateConnection } from '../lib/validation';
 
 export function TokenForm() {
   const canWrite = useCanWrite();
@@ -22,16 +22,13 @@ export function TokenForm() {
   const [token, setToken] = useState('');
   const [submitted, setSubmitted] = useState(false);
 
-  const errors = {
-    name: submitted && name.trim() === '' ? 'Enter a name.' : undefined,
-    url: submitted && !GITHUB_URL_PATTERN.test(url.trim()) ? GITHUB_URL_HELP : undefined,
-    token: submitted && token === '' ? 'Enter a token.' : undefined,
-  };
+  const problems = { ...validateConnection(name, url), token: token === '' ? 'Enter a token.' : undefined };
+  const errors: Partial<typeof problems> = submitted ? problems : {};
 
   const onSubmit = (event: FormEvent) => {
     event.preventDefault();
     setSubmitted(true);
-    if (name.trim() === '' || !GITHUB_URL_PATTERN.test(url.trim()) || token === '') return;
+    if (Object.values(problems).some(Boolean)) return;
     create.mutate(
       { name: name.trim(), config_url: url.trim(), token },
       {

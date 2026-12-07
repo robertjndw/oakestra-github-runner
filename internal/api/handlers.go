@@ -2,12 +2,12 @@ package api
 
 import (
 	"crypto/rand"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -15,11 +15,7 @@ import (
 	"github.com/robertjndw/oakestra-github-runner/internal/core"
 )
 
-const (
-	defaultJobLimit = 50
-	maxJobLimit     = 200
-	maxNameLen      = 100
-)
+const maxNameLen = 100
 
 func (s *server) getStatus(c *gin.Context) {
 	ctx := c.Request.Context()
@@ -124,32 +120,6 @@ func writeValidation(c *gin.Context, problems []string) {
 	writeError(c, http.StatusBadRequest, codeValidation, strings.Join(problems, "; "))
 }
 
-// parseConfigURL accepts https://<host>/<owner> and https://<host>/<owner>/<repo> and returns
-// the normalized URL (no trailing slash) and the owner.
-func parseConfigURL(raw string) (normalized, owner string, err error) {
-	u, perr := url.Parse(strings.TrimSpace(raw))
-	if perr != nil || u.Scheme != "https" || u.Host == "" {
-		return "", "", errors.New("config_url must be an https URL like https://github.com/<owner>[/<repo>]")
-	}
-	if u.User != nil || u.RawQuery != "" || u.Fragment != "" || u.Opaque != "" {
-		return "", "", errors.New("config_url must not contain credentials, a query or a fragment")
-	}
-	parts := strings.Split(strings.Trim(u.Path, "/"), "/")
-	if len(parts) < 1 || len(parts) > 2 || slicesContainsEmpty(parts) {
-		return "", "", errors.New("config_url must have the form https://<host>/<owner> or https://<host>/<owner>/<repo>")
-	}
-	return "https://" + u.Host + "/" + strings.Join(parts, "/"), parts[0], nil
-}
-
-func slicesContainsEmpty(parts []string) bool {
-	for _, p := range parts {
-		if p == "" {
-			return true
-		}
-	}
-	return false
-}
-
 func validateConnectionName(name string) string {
 	switch {
 	case name == "":
@@ -186,10 +156,11 @@ func (s *server) createConnection(c *gin.Context) {
 	if p := validateConnectionName(name); p != "" {
 		problems = append(problems, p)
 	}
-	configURL, _, err := parseConfigURL(in.ConfigURL)
+	cu, err := core.ParseConfigURL(in.ConfigURL)
 	if err != nil {
-		problems = append(problems, err.Error())
+		problems = append(problems, "config_url: "+err.Error())
 	}
+	configURL := cu.String()
 	if strings.TrimSpace(in.Token) == "" {
 		problems = append(problems, "token is required")
 	}
@@ -226,14 +197,6 @@ func (s *server) deleteConnection(c *gin.Context) {
 	c.Status(http.StatusNoContent)
 }
 
-func newState() (string, error) {
-	b := make([]byte, 24)
-	if _, err := rand.Read(b); err != nil {
-		return "", err
-	}
-	return hex.EncodeToString(b), nil
-}
-
 func (s *server) appManifest(c *gin.Context) {
 	var in struct {
 		Name        string `json:"name"`
@@ -248,10 +211,11 @@ func (s *server) appManifest(c *gin.Context) {
 	if p := validateConnectionName(name); p != "" {
 		problems = append(problems, p)
 	}
-	configURL, _, err := parseConfigURL(in.ConfigURL)
+	cu, err := core.ParseConfigURL(in.ConfigURL)
 	if err != nil {
-		problems = append(problems, err.Error())
+		problems = append(problems, "config_url: "+err.Error())
 	}
+	configURL := cu.String()
 	if ru, err := url.Parse(in.RedirectURL); err != nil || (ru.Scheme != "http" && ru.Scheme != "https") || ru.Host == "" {
 		problems = append(problems, "redirect_url must be an absolute http(s) URL")
 	}
@@ -259,11 +223,7 @@ func (s *server) appManifest(c *gin.Context) {
 		writeValidation(c, problems)
 		return
 	}
-	state, err := newState()
-	if err != nil {
-		s.internalError(c, err)
-		return
-	}
+	state := rand.Text()
 	manifest, err := s.GitHub.Manifest(c.Request.Context(), name, configURL, in.RedirectURL, state)
 	if err != nil {
 		s.log.Warn("building app manifest failed", "error", err)
@@ -340,15 +300,25 @@ func (s *server) appConnection(c *gin.Context) (core.Connection, bool) {
 	return conn, true
 }
 
+// installations lists the App's installations. It writes the error response itself and
+// reports false on failure.
+func (s *server) installations(c *gin.Context, conn core.Connection) ([]core.Installation, bool) {
+	list, err := s.GitHub.ListInstallations(c.Request.Context(), conn.ConfigURL, conn.AppID, conn.Secret)
+	if err != nil {
+		s.log.Warn("listing installations failed", "connection", conn.ID, "error", err)
+		writeError(c, http.StatusBadGateway, codeUpstream, "could not list installations: "+err.Error())
+		return nil, false
+	}
+	return list, true
+}
+
 func (s *server) listInstallations(c *gin.Context) {
 	conn, ok := s.appConnection(c)
 	if !ok {
 		return
 	}
-	list, err := s.GitHub.ListInstallations(c.Request.Context(), conn.ConfigURL, conn.AppID, conn.Secret)
-	if err != nil {
-		s.log.Warn("listing installations failed", "connection", conn.ID, "error", err)
-		writeError(c, http.StatusBadGateway, codeUpstream, "could not list installations: "+err.Error())
+	list, ok := s.installations(c, conn)
+	if !ok {
 		return
 	}
 	if list == nil {
@@ -372,30 +342,23 @@ func (s *server) setInstallation(c *gin.Context) {
 	if !ok {
 		return
 	}
-	list, err := s.GitHub.ListInstallations(c.Request.Context(), conn.ConfigURL, conn.AppID, conn.Secret)
-	if err != nil {
-		s.log.Warn("listing installations failed", "connection", conn.ID, "error", err)
-		writeError(c, http.StatusBadGateway, codeUpstream, "could not list installations: "+err.Error())
+	list, ok := s.installations(c, conn)
+	if !ok {
 		return
 	}
-	var found *core.Installation
-	for i := range list {
-		if list[i].ID == in.InstallationID {
-			found = &list[i]
-			break
-		}
-	}
-	if found == nil {
+	i := slices.IndexFunc(list, func(inst core.Installation) bool { return inst.ID == in.InstallationID })
+	if i < 0 {
 		writeValidation(c, []string{"the App has no installation with this id"})
 		return
 	}
-	_, owner, err := parseConfigURL(conn.ConfigURL)
+	found := list[i]
+	cu, err := core.ParseConfigURL(conn.ConfigURL)
 	if err != nil {
 		s.internalError(c, fmt.Errorf("stored config_url of connection %s: %w", conn.ID, err))
 		return
 	}
-	if !strings.EqualFold(found.Account, owner) {
-		writeValidation(c, []string{fmt.Sprintf("the installation belongs to %q but the connection targets %q", found.Account, owner)})
+	if !strings.EqualFold(found.Account, cu.Owner) {
+		writeValidation(c, []string{fmt.Sprintf("the installation belongs to %q but the connection targets %q", found.Account, cu.Owner)})
 		return
 	}
 	conn.InstallationID = found.ID
@@ -593,14 +556,14 @@ func (s *server) listRunners(c *gin.Context) {
 }
 
 func (s *server) listJobs(c *gin.Context) {
-	limit := defaultJobLimit
+	limit := 0
 	if raw := c.Query("limit"); raw != "" {
 		n, err := strconv.Atoi(raw)
 		if err != nil || n < 1 {
 			writeValidation(c, []string{"limit must be a positive integer"})
 			return
 		}
-		limit = min(n, maxJobLimit)
+		limit = n
 	}
 	jobs, next, err := s.Store.ListJobs(c.Request.Context(), core.JobFilter{
 		PoolID: c.Query("pool_id"),

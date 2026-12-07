@@ -17,8 +17,6 @@ export interface Connection {
   created_at: string;
 }
 
-export type Arch = '' | 'amd64' | 'arm64';
-
 export interface Pool {
   id: string;
   connection_id: string;

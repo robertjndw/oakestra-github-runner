@@ -5,11 +5,11 @@ import { ContainerIcon } from 'lucide-react';
 import { useMemo } from 'react';
 import { Link } from 'react-router';
 
-import { usePools, useRunners } from '../api/hooks';
+import { useRunners } from '../api/hooks';
 import type { Runner } from '../api/types';
 import { OakestraStatusBadge, RunnerStateBadge } from '../components/badges';
 import { QueryError } from '../components/QueryError';
-import { useClusterNames } from '../components/use-cluster-names';
+import { useClusterNames, usePoolNames } from '../components/use-names';
 import { formatAge } from '../lib/format';
 
 type RunnerRow = Runner & { pool_name: string; cluster_name: string };
@@ -18,26 +18,19 @@ const column = createDataTableColumnHelper<RunnerRow>();
 
 export default function RunnersPage() {
   const runners = useRunners();
-  const pools = usePools();
+  const poolName = usePoolNames();
   const clusterName = useClusterNames();
   const addonPath = useAddonPath();
 
-  const poolNames = useMemo(
-    () => new Map((pools.data ?? []).map((pool) => [pool.id, pool.name])),
-    [pools.data],
-  );
-
-  // DataTable caches what an accessor returns per row and only rebuilds its rows when `data`
-  // changes. A name looked up inside an accessor would stay stuck on the id when the lookup
-  // loads after the list, so the names are resolved into the rows instead.
+  // Names go into the rows, see useNames.
   const rows = useMemo(
     () =>
       runners.data?.map((runner) => ({
         ...runner,
-        pool_name: poolNames.get(runner.pool_id) ?? runner.pool_id,
+        pool_name: poolName(runner.pool_id),
         cluster_name: clusterName(runner.cluster_id),
       })),
-    [runners.data, poolNames, clusterName],
+    [runners.data, poolName, clusterName],
   );
 
   const columns = useMemo(

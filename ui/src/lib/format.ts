@@ -1,3 +1,8 @@
+/** "failed" -> "Failed". */
+export function capitalize(value: string): string {
+  return value.charAt(0).toUpperCase() + value.slice(1);
+}
+
 /** Compact age such as "45s", "12m", "3h 5m", "2d". */
 export function formatAge(from: string | undefined, now: number = Date.now()): string {
   if (!from) return '-';

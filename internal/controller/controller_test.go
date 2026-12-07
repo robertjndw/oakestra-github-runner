@@ -339,13 +339,13 @@ func TestOrphanCleanupOnStart(t *testing.T) {
 
 	e.oak.setErrs(nil, nil, core.ErrNoCredentials)
 	e.m.cleanOrphans(context.Background())
-	if e.m.orphansDone() || !e.oak.has(orphan) {
+	if e.m.orphansChecked.Load() || !e.oak.has(orphan) {
 		t.Fatal("scan must wait for Oakestra credentials")
 	}
 	e.oak.setErrs(nil, nil, nil)
 	e.m.reconcile(context.Background())
 
-	if !e.m.orphansDone() {
+	if !e.m.orphansChecked.Load() {
 		t.Fatal("scan should have completed")
 	}
 	if e.oak.has(orphan) {

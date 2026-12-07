@@ -52,18 +52,17 @@ type Deps struct {
 
 type server struct {
 	Deps
-	verifier TokenVerifier
-	log      *slog.Logger
+	log *slog.Logger
 }
 
 // New builds the HTTP handler for the whole addon. The returned engine is only a router; the
 // caller's http.Server owns timeouts and shutdown.
 func New(deps Deps) http.Handler {
-	s := &server{Deps: deps, verifier: deps.Verifier, log: deps.Logger}
+	s := &server{Deps: deps, log: deps.Logger}
 	if s.log == nil {
 		s.log = slog.Default()
 	}
-	if s.verifier == nil {
+	if s.Verifier == nil {
 		s.log.Warn("API authentication is DISABLED (GHR_AUTH=off): every request is treated as an admin. Use this for local development only")
 	}
 

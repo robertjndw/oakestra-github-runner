@@ -112,8 +112,13 @@ func TestPoolCRUDAndConflicts(t *testing.T) {
 	}
 
 	dup := core.Pool{ConnectionID: c1.ID, Name: "small", VCPUs: 1, MemoryMB: 1, MaxRunners: 1}
-	if err := s.CreatePool(ctx, &dup); !errors.Is(err, core.ErrConflict) {
+	err := s.CreatePool(ctx, &dup)
+	if !errors.Is(err, core.ErrConflict) {
 		t.Fatalf("want conflict, got %v", err)
+	}
+	// The API shows this text to users as is, so it must not be SQLite's.
+	if err.Error() != "pool name already in use for this connection: conflict" {
+		t.Fatalf("conflict message: %q", err)
 	}
 	// Same name under another connection is fine.
 	mustPool(t, s, c2.ID, "small")
@@ -125,7 +130,7 @@ func TestPoolCRUDAndConflicts(t *testing.T) {
 	}
 
 	orphan := core.Pool{ConnectionID: "missing", Name: "x"}
-	if err := s.CreatePool(ctx, &orphan); !errors.Is(err, core.ErrConflict) {
+	if err := s.CreatePool(ctx, &orphan); !errors.Is(err, core.ErrConflict) || !strings.HasPrefix(err.Error(), "the connection does not exist") {
 		t.Fatalf("want conflict for unknown connection, got %v", err)
 	}
 
@@ -535,7 +540,7 @@ func TestReopenPersistence(t *testing.T) {
 		t.Fatalf("creds: %+v %v", cr, err)
 	}
 	var v int
-	if err := s2.db.QueryRow("PRAGMA user_version").Scan(&v); err != nil || v != 1 {
+	if err := s2.db.QueryRow("PRAGMA user_version").Scan(&v); err != nil || v != 2 {
 		t.Fatalf("user_version %d %v", v, err)
 	}
 }

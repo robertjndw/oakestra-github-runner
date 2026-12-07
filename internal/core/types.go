@@ -140,7 +140,8 @@ type JobFilter struct {
 	Result string
 	// Before returns jobs with a sort key lower than this cursor. Empty means from the newest.
 	Before string
-	Limit  int
+	// Limit is the page size. Zero means the store's default; the store also caps it.
+	Limit int
 }
 
 // OakestraCredentials is the service user the backend logs in as.

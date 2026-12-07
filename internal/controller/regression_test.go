@@ -313,7 +313,7 @@ func TestOrphanScanIsPeriodic(t *testing.T) {
 	e.m.cfg.OrphanScanInterval = 10 * time.Millisecond
 	stop := e.startRun(t)
 	defer stop()
-	eventually(t, "startup scan", func() bool { return e.m.orphansDone() })
+	eventually(t, "startup scan", func() bool { return e.m.orphansChecked.Load() })
 	orphan, _ := e.oak.CreateRunner(context.Background(), core.RunnerSpec{Name: "rlate"})
 	eventually(t, "late orphan deleted", func() bool { return !e.oak.has(orphan) })
 }

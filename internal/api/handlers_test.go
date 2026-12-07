@@ -247,12 +247,8 @@ func TestRunnersAndJobs(t *testing.T) {
 	}
 
 	h.do("GET", "/api/jobs", nil)
-	if h.store.lastFilter.Limit != defaultJobLimit {
-		t.Fatalf("default limit = %d", h.store.lastFilter.Limit)
-	}
-	h.do("GET", "/api/jobs?limit=100000", nil)
-	if h.store.lastFilter.Limit != maxJobLimit {
-		t.Fatalf("clamped limit = %d", h.store.lastFilter.Limit)
+	if h.store.lastFilter.Limit != 0 {
+		t.Fatalf("default limit = %d, want 0 (the store's default)", h.store.lastFilter.Limit)
 	}
 	wantError(t, h.do("GET", "/api/jobs?limit=-1", nil), 400, "validation_failed")
 	wantError(t, h.do("GET", "/api/jobs?limit=x", nil), 400, "validation_failed")

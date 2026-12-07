@@ -23,9 +23,9 @@ import type {
 } from './types';
 
 /** Live views refetch on this interval. */
-export const POLL_MS = 5000;
+const POLL_MS = 5000;
 
-export const keys = {
+const keys = {
   all: () => addonQueryKey(ADDON_ID),
   status: () => addonQueryKey(ADDON_ID, 'status'),
   runners: () => addonQueryKey(ADDON_ID, 'runners'),
@@ -54,7 +54,7 @@ export function useRunners() {
   });
 }
 
-export const JOBS_PAGE_SIZE = 50;
+const JOBS_PAGE_SIZE = 50;
 
 export function useJobs(poolId: string, result: string) {
   const send = useSend();

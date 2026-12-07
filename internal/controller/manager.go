@@ -3,6 +3,7 @@
 package controller
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -204,7 +205,6 @@ func (b *poolBook) identityDiffers(p core.Pool, conn core.Connection, haveConn b
 }
 
 type worker struct {
-	pool   core.Pool
 	conn   core.Connection
 	cancel context.CancelFunc
 	done   chan struct{}
@@ -234,8 +234,6 @@ func (m *Manager) Reload() {
 }
 
 func (m *Manager) now() time.Time { return m.cfg.Now() }
-
-func (m *Manager) orphansDone() bool { return m.orphansChecked.Load() }
 
 // book returns the pool's book, creating an empty one if needed.
 func (m *Manager) book(id string) *poolBook {
@@ -376,11 +374,6 @@ func (m *Manager) shutdown() {
 	m.bgCancel()
 }
 
-type desiredPool struct {
-	pool core.Pool
-	conn core.Connection
-}
-
 // apply loads pools and connections and starts, stops, restarts and cleans up to match.
 func (m *Manager) apply(ctx context.Context) error {
 	conns, err := m.cfg.Store.ListConnections(ctx)
@@ -401,7 +394,6 @@ func (m *Manager) apply(ctx context.Context) error {
 	for _, p := range pools {
 		exists[p.ID] = true
 		conn, haveConn := connByID[p.ConnectionID]
-		d := desiredPool{pool: p, conn: conn}
 		want := p.Enabled && haveConn && conn.Status == core.ConnectionReady
 
 		b, isNew := m.bookNew(p.ID)
@@ -437,24 +429,23 @@ func (m *Manager) apply(ctx context.Context) error {
 			}
 			m.teardown(b, false)
 			if want {
-				m.startWorker(ctx, d)
+				m.startWorker(ctx, p, conn)
 			}
 		case w != nil && !want:
 			m.log.Info("pool stopped, draining idle runners", "pool", p.Name)
 			m.stopWorker(p.ID, w)
-		case w != nil && credentialsChanged(w.conn, conn):
+		case w != nil && connKey(w.conn) != connKey(conn):
 			m.log.Info("connection changed, restarting listener", "pool", p.Name)
 			m.stopWorker(p.ID, w)
-			m.startWorker(ctx, d)
+			m.startWorker(ctx, p, conn)
 		case w != nil:
 			b.mu.Lock()
 			if b.listener != nil {
 				b.listener.SetMaxRunners(p.MaxRunners)
 			}
 			b.mu.Unlock()
-			w.pool = p
 		case want:
-			m.startWorker(ctx, d)
+			m.startWorker(ctx, p, conn)
 		}
 	}
 
@@ -477,25 +468,17 @@ func (m *Manager) apply(ctx context.Context) error {
 	return nil
 }
 
-func credentialsChanged(a, b core.Connection) bool {
-	return a.AuthKind != b.AuthKind || a.Secret != b.Secret || a.AppID != b.AppID ||
-		a.AppClientID != b.AppClientID || a.InstallationID != b.InstallationID
-}
-
 func normalizeGroup(g string) string {
-	if g == "" {
-		return scaleset.DefaultRunnerGroup
-	}
-	return g
+	return cmp.Or(g, scaleset.DefaultRunnerGroup)
 }
 
-func (m *Manager) startWorker(ctx context.Context, d desiredPool) {
+func (m *Manager) startWorker(ctx context.Context, p core.Pool, conn core.Connection) {
 	wctx, cancel := context.WithCancel(ctx)
-	w := &worker{pool: d.pool, conn: d.conn, cancel: cancel, done: make(chan struct{})}
-	m.workers[d.pool.ID] = w
-	b := m.book(d.pool.ID)
+	w := &worker{conn: conn, cancel: cancel, done: make(chan struct{})}
+	m.workers[p.ID] = w
+	b := m.book(p.ID)
 	b.mu.Lock()
-	b.pool = d.pool
+	b.pool = p
 	b.active = true
 	b.resetStats()
 	waitFor := b.teardownDone
@@ -606,7 +589,7 @@ func (m *Manager) runWorker(ctx context.Context, w *worker, b *poolBook, waitFor
 			return
 		}
 	}
-	backoff := m.cfg.RetryMin
+	failures := 0
 	for {
 		started := time.Now()
 		err := m.runListener(ctx, w, b)
@@ -616,17 +599,19 @@ func (m *Manager) runWorker(ctx context.Context, w *worker, b *poolBook, waitFor
 		if err == nil {
 			err = errors.New("listener stopped unexpectedly")
 		}
-		m.log.Warn("pool listener failed", "pool", w.pool.Name, "error", err, "retry_in", backoff)
+		// A listener that ran for a while was healthy; start the backoff over.
+		if time.Since(started) > m.cfg.RetryMax {
+			failures = 0
+		}
+		failures++
+		backoff := m.retryDelay(failures)
 		b.mu.Lock()
+		m.log.Warn("pool listener failed", "pool", b.pool.Name, "error", err, "retry_in", backoff)
 		b.listenerErr = err.Error()
 		b.resetStats()
 		m.publishLocked(ctx, b)
 		b.mu.Unlock()
 
-		// A listener that ran for a while was healthy; start the backoff over.
-		if time.Since(started) > m.cfg.RetryMax {
-			backoff = m.cfg.RetryMin
-		}
 		t := time.NewTimer(backoff)
 		select {
 		case <-ctx.Done():
@@ -634,7 +619,6 @@ func (m *Manager) runWorker(ctx context.Context, w *worker, b *poolBook, waitFor
 			return
 		case <-t.C:
 		}
-		backoff = min(2*backoff, m.cfg.RetryMax)
 	}
 }
 
@@ -755,9 +739,7 @@ func (m *Manager) publishLocked(ctx context.Context, b *poolBook) {
 	if msg == "" {
 		msg = b.scaleErr
 	}
-	if r := []rune(msg); len(r) > maxLastError {
-		msg = string(r[:maxLastError]) + "..."
-	}
+	msg = core.Truncate(msg, maxLastError)
 	if b.published && msg == b.pubErr && b.scaleSetID == b.pubSSID {
 		return
 	}

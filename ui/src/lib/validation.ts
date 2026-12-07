@@ -1,6 +1,6 @@
 import type { PoolInput } from '../api/types';
 
-export const NAME_PATTERN = /^[a-z0-9][a-z0-9._-]{0,62}$/;
+const NAME_PATTERN = /^[a-z0-9][a-z0-9._-]{0,62}$/;
 
 export const MB_PER_VCPU = 2048;
 
@@ -39,5 +39,15 @@ export function validatePool(input: PoolInput): PoolErrors {
 }
 
 /** https://github.com/<org> or https://github.com/<org>/<repo>. */
-export const GITHUB_URL_PATTERN = /^https:\/\/github\.com\/[A-Za-z0-9_.-]+(\/[A-Za-z0-9_.-]+)?\/?$/;
-export const GITHUB_URL_HELP = 'Use https://github.com/<organization> or https://github.com/<organization>/<repository>.';
+const GITHUB_URL_PATTERN = /^https:\/\/github\.com\/[A-Za-z0-9_.-]+(\/[A-Za-z0-9_.-]+)?\/?$/;
+const GITHUB_URL_HELP = 'Use https://github.com/<organization> or https://github.com/<organization>/<repository>.';
+
+export type ConnectionErrors = Partial<Record<'name' | 'url', string>>;
+
+/** The name and URL fields both connection forms share. */
+export function validateConnection(name: string, url: string): ConnectionErrors {
+  const errors: ConnectionErrors = {};
+  if (name.trim() === '') errors.name = 'Enter a name.';
+  if (!GITHUB_URL_PATTERN.test(url.trim())) errors.url = GITHUB_URL_HELP;
+  return errors;
+}

@@ -10,6 +10,8 @@ import (
 	"net/http"
 	"strings"
 	"time"
+
+	"github.com/robertjndw/oakestra-github-runner/internal/core"
 )
 
 // requestTimeout bounds one HTTP request. The system manager answers synchronously; scheduling
@@ -135,10 +137,5 @@ func errorMessage(raw []byte) string {
 }
 
 func excerpt(b []byte) string {
-	s := strings.TrimSpace(string(b))
-	const limit = 300
-	if len(s) > limit {
-		s = s[:limit] + "..."
-	}
-	return s
+	return core.Truncate(strings.TrimSpace(string(b)), 300)
 }

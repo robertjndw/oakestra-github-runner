@@ -45,9 +45,6 @@ func (c *Client) cachedApp() (string, uint64) {
 }
 
 func (c *Client) ensureApp(ctx context.Context, sess session) (string, error) {
-	if !nameRE.MatchString(c.cfg.AppName) || !nameRE.MatchString(c.cfg.Namespace) {
-		return "", fmt.Errorf("oakestra: application name %q and namespace %q must match %s", c.cfg.AppName, c.cfg.Namespace, nameRE)
-	}
 	if id, _ := c.cachedApp(); id != "" {
 		return id, nil
 	}
@@ -77,8 +74,8 @@ func (c *Client) createApp(ctx context.Context, sess session) (string, error) {
 		SLAVersion: slaVersion,
 		CustomerID: sess.org,
 		Applications: []slaApplication{{
-			ApplicationName:      c.cfg.AppName,
-			ApplicationNamespace: c.cfg.Namespace,
+			ApplicationName:      appName,
+			ApplicationNamespace: namespace,
 			ApplicationDesc:      "GitHub Actions runners managed by oakestra-github-runner",
 			Microservices:        []slaMicroservice{},
 		}},
@@ -93,11 +90,11 @@ func (c *Client) createApp(ctx context.Context, sess session) (string, error) {
 		return "", err
 	}
 	for _, a := range apps {
-		if a.ApplicationName == c.cfg.AppName && a.ApplicationNamespace == c.cfg.Namespace && a.ApplicationID != "" {
+		if a.ApplicationName == appName && a.ApplicationNamespace == namespace && a.ApplicationID != "" {
 			return a.ApplicationID, nil
 		}
 	}
-	return "", fmt.Errorf("oakestra: application %s.%s missing from the response", c.cfg.AppName, c.cfg.Namespace)
+	return "", fmt.Errorf("oakestra: application %s.%s missing from the response", appName, namespace)
 }
 
 // userApps lists the user's applications. The endpoint takes the user's document id and

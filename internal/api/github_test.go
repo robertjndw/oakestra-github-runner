@@ -23,7 +23,7 @@ func TestManifestFlowEndToEnd(t *testing.T) {
 	rec := h.do("POST", "/api/github/app-manifest", manifestReq("https://dash.example/addons/runner"))
 	wantStatus(t, rec, 200)
 	m := decode[core.AppManifest](t, rec)
-	if m.State == "" || len(m.State) < 32 || m.State != h.gh.manifestState || m.Manifest["redirect_url"] != "https://dash.example/addons/runner" {
+	if m.State == "" || len(m.State) < 26 || m.State != h.gh.manifestState || m.Manifest["redirect_url"] != "https://dash.example/addons/runner" {
 		t.Fatalf("manifest: %+v", m)
 	}
 	pending, ok := h.store.manifests[m.State]

@@ -33,7 +33,7 @@ import {
 import type { Connection } from '../api/types';
 import { READ_ONLY_REASON, useCanWrite } from '../components/permissions';
 import { currentPageUrl, submitManifestForm } from '../lib/manifest-form';
-import { GITHUB_URL_PATTERN, GITHUB_URL_HELP } from '../lib/validation';
+import { validateConnection } from '../lib/validation';
 
 function InstallationStep({ connection }: { connection: Connection }) {
   const installations = useInstallations(connection.id);
@@ -137,13 +137,13 @@ export function AppWizard() {
     );
   }, [params, setParams, complete, notify]);
 
-  const nameError = submitted && name.trim() === '' ? 'Enter a name.' : undefined;
-  const urlError = submitted && !GITHUB_URL_PATTERN.test(url.trim()) ? GITHUB_URL_HELP : undefined;
+  const problems = validateConnection(name, url);
+  const { name: nameError, url: urlError } = submitted ? problems : {};
 
   const onSubmit = (event: FormEvent) => {
     event.preventDefault();
     setSubmitted(true);
-    if (name.trim() === '' || !GITHUB_URL_PATTERN.test(url.trim())) return;
+    if (Object.values(problems).some(Boolean)) return;
     start.mutate(
       { name: name.trim(), config_url: url.trim(), redirect_url: currentPageUrl() },
       {

@@ -1,3 +1,5 @@
+// Package github talks to the GitHub REST API for App setup and PAT validation, and builds the
+// runner scale set clients the controller uses.
 package github
 
 import (
@@ -18,8 +20,8 @@ import (
 	"github.com/robertjndw/oakestra-github-runner/internal/core"
 )
 
-// DefaultHomepageURL is the App's homepage in the manifest. GitHub requires one.
-const DefaultHomepageURL = "https://github.com/robertjndw/oakestra-github-runner"
+// homepageURL is the App's homepage in the manifest. GitHub requires one.
+const homepageURL = "https://github.com/robertjndw/oakestra-github-runner"
 
 // Apps implements core.GitHubApps against the GitHub REST API.
 type Apps struct {
@@ -28,10 +30,6 @@ type Apps struct {
 	// APIBaseURL overrides the REST API base that is otherwise derived from the config URL.
 	// Tests point it at an httptest server.
 	APIBaseURL string
-	// HomepageURL is the App homepage put in the manifest.
-	HomepageURL string
-
-	now func() time.Time
 }
 
 var _ core.GitHubApps = (*Apps)(nil)
@@ -41,7 +39,7 @@ func NewApps(httpClient *http.Client) *Apps {
 	if httpClient == nil {
 		httpClient = defaultHTTPClient()
 	}
-	return &Apps{httpClient: httpClient, HomepageURL: DefaultHomepageURL, now: time.Now}
+	return &Apps{httpClient: httpClient}
 }
 
 func defaultHTTPClient() *http.Client {
@@ -58,7 +56,7 @@ func defaultHTTPClient() *http.Client {
 	}
 }
 
-func (a *Apps) apiBase(c *ConfigURL) string {
+func (a *Apps) apiBase(c *core.ConfigURL) string {
 	if a.APIBaseURL != "" {
 		return strings.TrimRight(a.APIBaseURL, "/")
 	}
@@ -82,15 +80,12 @@ func (e *apiError) Error() string {
 	return fmt.Sprintf("GitHub API returned %d", e.Status)
 }
 
-type response struct {
-	header http.Header
-}
-
-// do sends a request and decodes a JSON body into out. A non-2xx status becomes *apiError.
-func (a *Apps) do(ctx context.Context, method, rawURL, auth string, body io.Reader, out any) (response, error) {
+// do sends a request and decodes a JSON body into out. It returns the response headers. A
+// non-2xx status becomes *apiError.
+func (a *Apps) do(ctx context.Context, method, rawURL, auth string, body io.Reader, out any) (http.Header, error) {
 	req, err := http.NewRequestWithContext(ctx, method, rawURL, body)
 	if err != nil {
-		return response{}, err
+		return nil, err
 	}
 	req.Header.Set("Accept", "application/vnd.github+json")
 	req.Header.Set("X-GitHub-Api-Version", "2022-11-28")
@@ -103,14 +98,14 @@ func (a *Apps) do(ctx context.Context, method, rawURL, auth string, body io.Read
 	}
 	resp, err := a.httpClient.Do(req)
 	if err != nil {
-		return response{}, fmt.Errorf("calling GitHub: %w", err)
+		return nil, fmt.Errorf("calling GitHub: %w", err)
 	}
 	defer resp.Body.Close()
 	data, err := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
 	if err != nil {
-		return response{}, fmt.Errorf("reading GitHub response: %w", err)
+		return nil, fmt.Errorf("reading GitHub response: %w", err)
 	}
-	r := response{header: resp.Header}
+	h := resp.Header
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
 		e := &apiError{Status: resp.StatusCode, SSO: resp.Header.Get("X-GitHub-SSO")}
 		e.Scopes, e.HasScopes = headerValue(resp.Header, "X-OAuth-Scopes")
@@ -118,29 +113,21 @@ func (a *Apps) do(ctx context.Context, method, rawURL, auth string, body io.Read
 			Message string `json:"message"`
 		}
 		if json.Unmarshal(data, &m) == nil {
-			e.Message = truncate(m.Message, maxEchoedMessage)
+			e.Message = core.Truncate(m.Message, maxEchoedMessage)
 		}
-		return r, e
+		return h, e
 	}
 	if out != nil && len(data) > 0 {
 		if err := json.Unmarshal(data, out); err != nil {
-			return r, fmt.Errorf("decoding GitHub response: %w", err)
+			return h, fmt.Errorf("decoding GitHub response: %w", err)
 		}
 	}
-	return r, nil
+	return h, nil
 }
 
 // maxEchoedMessage bounds how much of an upstream error message ends up in our own errors,
 // which reach the dashboard. The upstream can be any host an admin typed in.
 const maxEchoedMessage = 300
-
-func truncate(s string, n int) string {
-	r := []rune(s)
-	if len(r) <= n {
-		return s
-	}
-	return string(r[:n]) + "..."
-}
 
 func headerValue(h http.Header, key string) (string, bool) {
 	v, ok := h[http.CanonicalHeaderKey(key)]
@@ -151,8 +138,7 @@ func headerValue(h http.Header, key string) (string, bool) {
 }
 
 func statusOf(err error) int {
-	var e *apiError
-	if errors.As(err, &e) {
+	if e, ok := errors.AsType[*apiError](err); ok {
 		return e.Status
 	}
 	return 0
@@ -161,7 +147,7 @@ func statusOf(err error) int {
 // ownerType asks the API whether owner is an "Organization" or a "User". The endpoint works
 // without authentication, which matters because the manifest flow runs before we have any
 // credential.
-func (a *Apps) ownerType(ctx context.Context, c ConfigURL) (string, error) {
+func (a *Apps) ownerType(ctx context.Context, c core.ConfigURL) (string, error) {
 	var u struct {
 		Type string `json:"type"`
 	}
@@ -179,7 +165,7 @@ func (a *Apps) ownerType(ctx context.Context, c ConfigURL) (string, error) {
 // controller long-polls, nothing calls us), and asks only for what scale sets need: managing
 // self-hosted runners at the level of the config URL.
 func (a *Apps) Manifest(ctx context.Context, name, configURL, redirectURL, state string) (core.AppManifest, error) {
-	c, err := ParseConfigURL(configURL)
+	c, err := core.ParseConfigURL(configURL)
 	if err != nil {
 		return core.AppManifest{}, err
 	}
@@ -212,7 +198,7 @@ func (a *Apps) Manifest(ctx context.Context, name, configURL, redirectURL, state
 		perms["organization_self_hosted_runners"] = "write"
 	}
 	manifest := map[string]any{
-		"url": a.HomepageURL,
+		"url": homepageURL,
 		// GitHub requires hook_attributes.url whenever hook_attributes is present, and without
 		// hook_attributes the form defaults to an active webhook. An inactive hook pointing at
 		// the dashboard is the documented way to say "no webhook"; it is never called.
@@ -243,7 +229,7 @@ var manifestCodePattern = regexp.MustCompile(`^[A-Za-z0-9_-]{1,200}$`)
 // ExchangeManifestCode converts the code GitHub appended to the redirect. Codes are single-use
 // and expire one hour after the manifest was submitted.
 func (a *Apps) ExchangeManifestCode(ctx context.Context, configURL, code string) (core.AppCredentials, error) {
-	c, err := ParseConfigURL(configURL)
+	c, err := core.ParseConfigURL(configURL)
 	if err != nil {
 		return core.AppCredentials{}, err
 	}
@@ -278,7 +264,7 @@ func (a *Apps) appJWT(appID int64, privateKeyPEM string) (string, error) {
 	if err != nil {
 		return "", errors.New("the App private key is not a valid RSA PEM key")
 	}
-	now := a.now()
+	now := time.Now()
 	tok := jwt.NewWithClaims(jwt.SigningMethodRS256, jwt.RegisteredClaims{
 		Issuer:    strconv.FormatInt(appID, 10),
 		IssuedAt:  jwt.NewNumericDate(now.Add(-time.Minute)),
@@ -291,7 +277,7 @@ var linkNextPattern = regexp.MustCompile(`<([^>]+)>;\s*rel="next"`)
 
 // ListInstallations returns every installation of the App, following Link pagination.
 func (a *Apps) ListInstallations(ctx context.Context, configURL string, appID int64, privateKeyPEM string) ([]core.Installation, error) {
-	c, err := ParseConfigURL(configURL)
+	c, err := core.ParseConfigURL(configURL)
 	if err != nil {
 		return nil, err
 	}
@@ -324,7 +310,7 @@ func (a *Apps) ListInstallations(ctx context.Context, configURL string, appID in
 			out = append(out, core.Installation{ID: it.ID, Account: it.Account.Login, TargetType: it.TargetType, HTMLURL: it.HTMLURL})
 		}
 		next = ""
-		if m := linkNextPattern.FindStringSubmatch(resp.header.Get("Link")); m != nil {
+		if m := linkNextPattern.FindStringSubmatch(resp.Get("Link")); m != nil {
 			// The App JWT goes with every page, so only follow links to the API we started on.
 			if !sameOrigin(m[1], a.apiBase(&c)) {
 				return nil, errors.New("GitHub returned a pagination link to another host")
@@ -338,7 +324,7 @@ func (a *Apps) ListInstallations(ctx context.Context, configURL string, appID in
 // ValidatePAT checks that token can reach the org or repo and can manage its self-hosted
 // runners, which is what creating a scale set and generating JIT configs needs.
 func (a *Apps) ValidatePAT(ctx context.Context, configURL, token string) error {
-	c, err := ParseConfigURL(configURL)
+	c, err := core.ParseConfigURL(configURL)
 	if err != nil {
 		return err
 	}
@@ -359,8 +345,8 @@ func (a *Apps) ValidatePAT(ctx context.Context, configURL, token string) error {
 	}
 
 	if _, err := a.do(ctx, http.MethodGet, base+target, auth, nil, nil); err != nil {
-		var e *apiError
-		if !errors.As(err, &e) {
+		e, ok := errors.AsType[*apiError](err)
+		if !ok {
 			return err
 		}
 		switch {
@@ -377,8 +363,8 @@ func (a *Apps) ValidatePAT(ctx context.Context, configURL, token string) error {
 	}
 
 	if _, err := a.do(ctx, http.MethodGet, base+runners, auth, nil, nil); err != nil {
-		var e *apiError
-		if !errors.As(err, &e) {
+		e, ok := errors.AsType[*apiError](err)
+		if !ok {
 			return err
 		}
 		if e.Status == http.StatusForbidden || e.Status == http.StatusNotFound {

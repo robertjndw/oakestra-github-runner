@@ -1,6 +1,4 @@
-// Package github talks to the GitHub REST API for App setup and PAT validation, and builds the
-// runner scale set clients the controller uses.
-package github
+package core
 
 import (
 	"errors"
@@ -29,9 +27,10 @@ var (
 // ErrInvalidConfigURL is wrapped by every ParseConfigURL error.
 var ErrInvalidConfigURL = errors.New("invalid GitHub URL")
 
-// ParseConfigURL parses https://<host>/<org> or https://<host>/<owner>/<repo>. Enterprise URLs
-// (/enterprises/<name>) are rejected: this addon registers scale sets only at organization or
-// repository level.
+// ParseConfigURL parses https://<host>/<org> or https://<host>/<owner>/<repo>. The API uses it
+// to validate and normalize connection URLs, the GitHub clients to pick the host. Enterprise
+// URLs (/enterprises/<name>) are rejected: this addon registers scale sets only at organization
+// or repository level. No plain http, tokens are sent to this host.
 func ParseConfigURL(raw string) (ConfigURL, error) {
 	invalid := func(reason string) (ConfigURL, error) {
 		shown := raw
@@ -48,7 +47,7 @@ func ParseConfigURL(raw string) (ConfigURL, error) {
 	if err != nil {
 		return invalid(err.Error())
 	}
-	if u.Scheme != "https" && u.Scheme != "http" {
+	if u.Scheme != "https" {
 		return invalid("it must start with https://")
 	}
 	if u.Host == "" {

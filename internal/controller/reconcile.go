@@ -80,12 +80,8 @@ func (m *Manager) removeUnowned(ctx context.Context, poolID string) {
 	}
 	for i := range runners {
 		r := &runners[i]
-		if err := m.cfg.Oakestra.DeleteRunner(ctx, r.ServiceID); err != nil {
+		if _, err := m.deleteRunnerLocked(ctx, b, r); err != nil {
 			m.log.Debug("deleting runner of deleted pool failed", "runner", r.Name, "error", err)
-			continue
-		}
-		if err := m.markRemovedLocked(ctx, b, r); err != nil {
-			m.log.Warn("recording runner removal failed", "runner", r.Name, "error", err)
 		}
 	}
 }
@@ -106,12 +102,8 @@ func (m *Manager) reconcilePool(ctx context.Context, b *poolBook) {
 	for i := range runners {
 		r := runners[i]
 		if b.doomed[r.Name] {
-			if err := m.cfg.Oakestra.DeleteRunner(ctx, r.ServiceID); err != nil {
+			if _, err := m.deleteRunnerLocked(ctx, b, &r); err != nil {
 				m.log.Debug("deleting runner failed, will retry", "runner", r.Name, "error", err)
-				continue
-			}
-			if err := m.markRemovedLocked(ctx, b, &r); err != nil {
-				m.log.Warn("recording runner removal failed", "runner", r.Name, "error", err)
 			}
 			continue
 		}
@@ -263,12 +255,11 @@ func (m *Manager) drainWithoutGitHubLocked(ctx context.Context, b *poolBook, can
 	}
 	for i := range cands {
 		r := &cands[i]
-		if err := m.cfg.Oakestra.DeleteRunner(ctx, r.ServiceID); err != nil {
+		recorded, err := m.deleteRunnerLocked(ctx, b, r)
+		if err != nil {
 			m.log.Warn("deleting runner of stopped pool failed", "runner", r.Name, "error", err)
-			continue
 		}
-		if err := m.markRemovedLocked(ctx, b, r); err != nil {
-			m.log.Warn("recording runner removal failed", "runner", r.Name, "error", err)
+		if !recorded {
 			continue
 		}
 		m.log.Info("runner of stopped pool removed without GitHub access", "pool", b.pool.Name, "runner", r.Name)
@@ -289,13 +280,10 @@ func (m *Manager) safeRemoveLocked(ctx context.Context, b *poolBook, client Scal
 		m.log.Warn("removing idle runner registration failed", "runner", r.Name, "error", err)
 		return false
 	}
-	if err := m.cfg.Oakestra.DeleteRunner(ctx, r.ServiceID); err != nil {
+	if _, err := m.deleteRunnerLocked(ctx, b, r); err != nil {
 		m.log.Warn("deleting idle runner failed, will retry", "runner", r.Name, "error", err)
 		b.doomed[r.Name] = true
 		return true
-	}
-	if err := m.markRemovedLocked(ctx, b, r); err != nil {
-		m.log.Warn("recording runner removal failed", "runner", r.Name, "error", err)
 	}
 	m.log.Info("idle runner removed", "pool", b.pool.Name, "runner", r.Name)
 	return true

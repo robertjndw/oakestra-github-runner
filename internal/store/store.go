@@ -2,6 +2,7 @@
 package store
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"embed"
@@ -200,23 +201,64 @@ func newID(id *string) {
 }
 
 const (
-	sqliteConstraint = 19 // SQLITE_CONSTRAINT, primary result code
+	sqliteConstraint           = 19  // SQLITE_CONSTRAINT, primary result code
+	sqliteConstraintForeignKey = 787 // SQLITE_CONSTRAINT_FOREIGNKEY, extended result code
 )
 
 // mapErr turns constraint violations into core.ErrConflict and leaves everything else alone.
-func mapErr(err error) error {
+// The API shows msg to users as is, so it should not be SQLite's text, which names tables and
+// columns.
+func mapErr(err error, msg string) error {
 	var se *sqlite.Error
 	if errors.As(err, &se) && se.Code()&0xff == sqliteConstraint {
-		return fmt.Errorf("%w: %s", core.ErrConflict, se.Error())
+		return fmt.Errorf("%s: %w", msg, core.ErrConflict)
+	}
+	return err
+}
+
+// poolErr words the two constraints a pool write can break.
+func poolErr(err error) error {
+	var se *sqlite.Error
+	if errors.As(err, &se) && se.Code() == sqliteConstraintForeignKey {
+		return mapErr(err, "the connection does not exist")
+	}
+	return mapErr(err, "pool name already in use for this connection")
+}
+
+// notFound maps a missing row to core.ErrNotFound.
+func notFound(err error) error {
+	if errors.Is(err, sql.ErrNoRows) {
+		return core.ErrNotFound
 	}
 	return err
 }
 
 type rowScanner interface{ Scan(dest ...any) error }
 
+// queryAll runs q and scans every row. The result is never nil, the API promises [] for empty
+// lists.
+func queryAll[T any](ctx context.Context, db *sql.DB, scan func(rowScanner) (T, error), q string, args ...any) ([]T, error) {
+	rows, err := db.QueryContext(ctx, q, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []T{}
+	for rows.Next() {
+		v, err := scan(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, v)
+	}
+	return out, rows.Err()
+}
+
+// affected reports ErrNotFound when the statement matched no row. Callers that can break a
+// constraint wrap the result in mapErr.
 func affected(res sql.Result, err error) error {
 	if err != nil {
-		return mapErr(err)
+		return err
 	}
 	n, err := res.RowsAffected()
 	if err != nil {
@@ -250,28 +292,12 @@ func (s *Store) scanConnection(r rowScanner) (core.Connection, error) {
 }
 
 func (s *Store) ListConnections(ctx context.Context) ([]core.Connection, error) {
-	rows, err := s.db.QueryContext(ctx, "SELECT "+connCols+" FROM connections ORDER BY rowid")
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := []core.Connection{}
-	for rows.Next() {
-		c, err := s.scanConnection(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, c)
-	}
-	return out, rows.Err()
+	return queryAll(ctx, s.db, s.scanConnection, "SELECT "+connCols+" FROM connections ORDER BY rowid")
 }
 
 func (s *Store) GetConnection(ctx context.Context, id string) (core.Connection, error) {
 	c, err := s.scanConnection(s.db.QueryRowContext(ctx, "SELECT "+connCols+" FROM connections WHERE id = ?", id))
-	if errors.Is(err, sql.ErrNoRows) {
-		return core.Connection{}, core.ErrNotFound
-	}
-	return c, err
+	return c, notFound(err)
 }
 
 func (s *Store) CreateConnection(ctx context.Context, c *core.Connection) error {
@@ -287,7 +313,7 @@ func (s *Store) CreateConnection(ctx context.Context, c *core.Connection) error 
 	_, err = s.db.ExecContext(ctx, "INSERT INTO connections ("+connCols+") VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
 		c.ID, c.Name, c.ConfigURL, c.AuthKind, c.Status, c.AppID, c.AppSlug, c.AppClientID,
 		c.AppHTMLURL, c.InstallationID, secret, toNS(c.CreatedAt))
-	return mapErr(err)
+	return mapErr(err, "a connection with this id already exists")
 }
 
 func (s *Store) UpdateConnection(ctx context.Context, c *core.Connection) error {
@@ -302,7 +328,7 @@ func (s *Store) UpdateConnection(ctx context.Context, c *core.Connection) error 
 }
 
 func (s *Store) DeleteConnection(ctx context.Context, id string) error {
-	return affected(s.db.ExecContext(ctx, "DELETE FROM connections WHERE id = ?", id))
+	return mapErr(affected(s.db.ExecContext(ctx, "DELETE FROM connections WHERE id = ?", id)), "pools still use this connection")
 }
 
 // Pools
@@ -320,28 +346,12 @@ func scanPool(r rowScanner) (core.Pool, error) {
 }
 
 func (s *Store) ListPools(ctx context.Context) ([]core.Pool, error) {
-	rows, err := s.db.QueryContext(ctx, "SELECT "+poolCols+" FROM pools ORDER BY rowid")
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := []core.Pool{}
-	for rows.Next() {
-		p, err := scanPool(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, p)
-	}
-	return out, rows.Err()
+	return queryAll(ctx, s.db, scanPool, "SELECT "+poolCols+" FROM pools ORDER BY rowid")
 }
 
 func (s *Store) GetPool(ctx context.Context, id string) (core.Pool, error) {
 	p, err := scanPool(s.db.QueryRowContext(ctx, "SELECT "+poolCols+" FROM pools WHERE id = ?", id))
-	if errors.Is(err, sql.ErrNoRows) {
-		return core.Pool{}, core.ErrNotFound
-	}
-	return p, err
+	return p, notFound(err)
 }
 
 // CreatePool returns ErrConflict for a duplicate name within the connection and also for an
@@ -357,15 +367,15 @@ func (s *Store) CreatePool(ctx context.Context, p *core.Pool) error {
 	_, err := s.db.ExecContext(ctx, "INSERT INTO pools ("+poolCols+") VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
 		p.ID, p.ConnectionID, p.Name, p.VCPUs, p.MemoryMB, p.Arch, p.MaxRunners, p.Cluster, p.Node,
 		p.RunnerGroup, p.Image, p.Enabled, p.ScaleSetID, p.LastError, toNS(p.CreatedAt), toNS(p.UpdatedAt))
-	return mapErr(err)
+	return poolErr(err)
 }
 
 func (s *Store) UpdatePool(ctx context.Context, p *core.Pool) error {
 	now := s.clock()
-	err := affected(s.db.ExecContext(ctx, `UPDATE pools SET connection_id=?, name=?, vcpus=?, memory_mb=?, arch=?,
+	err := poolErr(affected(s.db.ExecContext(ctx, `UPDATE pools SET connection_id=?, name=?, vcpus=?, memory_mb=?, arch=?,
 		max_runners=?, cluster=?, node=?, runner_group=?, image=?, enabled=?, updated_at=? WHERE id=?`,
 		p.ConnectionID, p.Name, p.VCPUs, p.MemoryMB, p.Arch, p.MaxRunners, p.Cluster, p.Node,
-		p.RunnerGroup, p.Image, p.Enabled, toNS(now), p.ID))
+		p.RunnerGroup, p.Image, p.Enabled, toNS(now), p.ID)))
 	if err == nil {
 		p.UpdatedAt = now
 	}
@@ -396,36 +406,23 @@ func scanRunner(r rowScanner) (core.Runner, error) {
 	return rn, err
 }
 
+// ListRunners runs on every reconcile pass and dashboard poll, while removed runners pile up
+// for the retention period. The state is a literal so SQLite can use the partial index
+// runners_live, which holds only the live rows; a bound parameter would rule it out.
 func (s *Store) ListRunners(ctx context.Context, poolID string) ([]core.Runner, error) {
-	q := "SELECT " + runnerCols + " FROM runners WHERE state <> ?"
-	args := []any{string(core.RunnerRemoved)}
+	q := "SELECT " + runnerCols + " FROM runners WHERE state <> '" + string(core.RunnerRemoved) + "'"
+	var args []any
 	if poolID != "" {
 		q += " AND pool_id = ?"
 		args = append(args, poolID)
 	}
-	rows, err := s.db.QueryContext(ctx, q+" ORDER BY rowid", args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := []core.Runner{}
-	for rows.Next() {
-		r, err := scanRunner(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, r)
-	}
-	return out, rows.Err()
+	return queryAll(ctx, s.db, scanRunner, q+" ORDER BY rowid", args...)
 }
 
 // GetRunner also returns removed runners, which job history lookups rely on.
 func (s *Store) GetRunner(ctx context.Context, name string) (core.Runner, error) {
 	r, err := scanRunner(s.db.QueryRowContext(ctx, "SELECT "+runnerCols+" FROM runners WHERE name = ?", name))
-	if errors.Is(err, sql.ErrNoRows) {
-		return core.Runner{}, core.ErrNotFound
-	}
-	return r, err
+	return r, notFound(err)
 }
 
 func (s *Store) CreateRunner(ctx context.Context, r *core.Runner) error {
@@ -436,7 +433,7 @@ func (s *Store) CreateRunner(ctx context.Context, r *core.Runner) error {
 	_, err := s.db.ExecContext(ctx, "INSERT INTO runners ("+runnerCols+") VALUES (?,?,?,?,?,?,?,?,?,?,?)",
 		r.Name, r.PoolID, r.ServiceID, r.State, r.OakestraStatus, r.ClusterID, r.WorkerID,
 		r.JobRequestID, toNS(r.CreatedAt), nullNS(r.RunningAt), nullNS(r.RemovedAt))
-	return mapErr(err)
+	return mapErr(err, "a runner with this name already exists")
 }
 
 func (s *Store) UpdateRunner(ctx context.Context, r *core.Runner) error {
@@ -461,31 +458,24 @@ func scanJob(r rowScanner, extra ...any) (core.Job, error) {
 }
 
 func mergeJob(dst *core.Job, src core.Job) {
-	str := func(d *string, v string) {
-		if v != "" {
-			*d = v
-		}
-	}
 	tm := func(d **time.Time, v *time.Time) {
 		if v != nil && !v.IsZero() {
 			t := v.UTC()
 			*d = &t
 		}
 	}
-	str(&dst.RunnerName, src.RunnerName)
-	str(&dst.Repository, src.Repository)
-	str(&dst.WorkflowRef, src.WorkflowRef)
-	str(&dst.JobName, src.JobName)
-	if src.WorkflowRunID != 0 {
-		dst.WorkflowRunID = src.WorkflowRunID
-	}
-	str(&dst.EventName, src.EventName)
-	str(&dst.Result, src.Result)
+	dst.RunnerName = cmp.Or(src.RunnerName, dst.RunnerName)
+	dst.Repository = cmp.Or(src.Repository, dst.Repository)
+	dst.WorkflowRef = cmp.Or(src.WorkflowRef, dst.WorkflowRef)
+	dst.JobName = cmp.Or(src.JobName, dst.JobName)
+	dst.WorkflowRunID = cmp.Or(src.WorkflowRunID, dst.WorkflowRunID)
+	dst.EventName = cmp.Or(src.EventName, dst.EventName)
+	dst.Result = cmp.Or(src.Result, dst.Result)
 	tm(&dst.QueuedAt, src.QueuedAt)
 	tm(&dst.StartedAt, src.StartedAt)
 	tm(&dst.FinishedAt, src.FinishedAt)
-	str(&dst.ClusterID, src.ClusterID)
-	str(&dst.WorkerID, src.WorkerID)
+	dst.ClusterID = cmp.Or(src.ClusterID, dst.ClusterID)
+	dst.WorkerID = cmp.Or(src.WorkerID, dst.WorkerID)
 }
 
 // UpsertJob merges j into the stored row and writes the merged result back into j.
@@ -521,7 +511,7 @@ func (s *Store) UpsertJob(ctx context.Context, j *core.Job) error {
 			nullNS(cur.FinishedAt), cur.ClusterID, cur.WorkerID)
 	}
 	if err != nil {
-		return mapErr(err)
+		return mapErr(err, "the job was already recorded")
 	}
 	if err := tx.Commit(); err != nil {
 		return err
@@ -655,7 +645,7 @@ func (s *Store) SaveManifestState(ctx context.Context, state string, pending cor
 	}
 	_, err = s.db.ExecContext(ctx, "INSERT OR REPLACE INTO manifest_states (state, connection, secret, created_at) VALUES (?,?,?,?)",
 		state, string(body), secret, toNS(s.clock()))
-	return mapErr(err)
+	return err
 }
 
 func (s *Store) TakeManifestState(ctx context.Context, state string) (core.Connection, error) {

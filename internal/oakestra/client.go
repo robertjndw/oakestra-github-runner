@@ -21,8 +21,10 @@ import (
 )
 
 const (
-	defaultAppName   = "ghrunner"
-	defaultNamespace = "ci"
+	// appName and namespace identify the application that holds the runner services. Both
+	// must match nameRE.
+	appName   = "ghrunner"
+	namespace = "ci"
 
 	slaVersion = "v2.0"
 	// runnerCommand replaces the image's entrypoint and command together, hence the full path.
@@ -39,16 +41,11 @@ var nameRE = regexp.MustCompile(`^[a-zA-Z0-9]{1,32}$`)
 type Config struct {
 	// BaseURL is the system manager, e.g. http://system_manager:10000, without /api.
 	BaseURL string
-	// HTTPClient is optional.
-	HTTPClient *http.Client
 	// Credentials returns the service user. It must return core.ErrNoCredentials when none are
 	// configured. source is "env" or "stored" and is only passed through to Status. It is called
 	// for every login, so credentials stored later take effect without a restart.
 	Credentials func(ctx context.Context) (creds core.OakestraCredentials, source string, err error)
-	// AppName and Namespace identify the application that holds the runner services.
-	AppName   string // default "ghrunner"
-	Namespace string // default "ci"
-	Logger    *slog.Logger
+	Logger      *slog.Logger
 }
 
 // Client implements core.Oakestra. It is safe for concurrent use.
@@ -74,21 +71,12 @@ var _ core.Oakestra = (*Client)(nil)
 
 // New returns a client. It does not contact Oakestra; the first call logs in.
 func New(cfg Config) *Client {
-	if cfg.AppName == "" {
-		cfg.AppName = defaultAppName
-	}
-	if cfg.Namespace == "" {
-		cfg.Namespace = defaultNamespace
-	}
 	c := &Client{
 		cfg:  cfg,
 		base: strings.TrimRight(cfg.BaseURL, "/"),
-		hc:   cfg.HTTPClient,
+		hc:   &http.Client{},
 		log:  cfg.Logger,
 		now:  time.Now,
-	}
-	if c.hc == nil {
-		c.hc = &http.Client{}
 	}
 	if c.log == nil {
 		c.log = slog.New(slog.DiscardHandler)
@@ -341,7 +329,7 @@ func normalizeArch(a string) string {
 func (c *Client) serviceSLA(org, appID string, spec core.RunnerSpec) sla {
 	ms := slaMicroservice{
 		Name:           spec.Name,
-		Namespace:      c.cfg.Namespace,
+		Namespace:      namespace,
 		Virtualization: "container",
 		Code:           spec.Image,
 		Cmd:            []string{runnerCommand},
@@ -359,8 +347,8 @@ func (c *Client) serviceSLA(org, appID string, spec core.RunnerSpec) sla {
 		CustomerID: org,
 		Applications: []slaApplication{{
 			ApplicationID:        appID,
-			ApplicationName:      c.cfg.AppName,
-			ApplicationNamespace: c.cfg.Namespace,
+			ApplicationName:      appName,
+			ApplicationNamespace: namespace,
 			Microservices:        []slaMicroservice{ms},
 		}},
 	}

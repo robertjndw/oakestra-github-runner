@@ -1,6 +1,7 @@
 import { StatusBadge, type StatusTone } from '@oakestra/ui';
 
 import type { ConnectionStatus, RunnerState } from '../api/types';
+import { capitalize } from '../lib/format';
 
 const RUNNER_TONES: Record<RunnerState, { tone: StatusTone; label: string; pulse?: boolean }> = {
   pending: { tone: 'info', label: 'Pending', pulse: true },
@@ -36,8 +37,7 @@ export function JobResultBadge({ result }: { result: string | undefined }) {
       </StatusBadge>
     );
   }
-  const label = result.charAt(0).toUpperCase() + result.slice(1);
-  return <StatusBadge tone={RESULT_TONES[result.toLowerCase()] ?? 'neutral'}>{label}</StatusBadge>;
+  return <StatusBadge tone={RESULT_TONES[result.toLowerCase()] ?? 'neutral'}>{capitalize(result)}</StatusBadge>;
 }
 
 export function ConnectionStatusBadge({ status }: { status: ConnectionStatus }) {

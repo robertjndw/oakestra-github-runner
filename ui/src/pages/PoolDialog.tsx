@@ -148,10 +148,9 @@ export function PoolDialog({
   const onSubmit = (event: FormEvent) => {
     event.preventDefault();
     setSubmitted(true);
-    const body = toInput({ ...state, connection_id: connectionId });
-    if (Object.keys(validatePool(body)).length > 0) return;
+    if (Object.keys(validatePool(input)).length > 0) return;
     save.mutate(
-      { id: pool?.id, input: body },
+      { id: pool?.id, input },
       {
         onSuccess: () => {
           onOpenChange(false);

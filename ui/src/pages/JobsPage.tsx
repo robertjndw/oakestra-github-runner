@@ -7,8 +7,8 @@ import { useJobs, usePools } from '../api/hooks';
 import type { Job } from '../api/types';
 import { JobResultBadge } from '../components/badges';
 import { QueryError } from '../components/QueryError';
-import { useClusterNames } from '../components/use-cluster-names';
-import { formatDuration, formatTimestamp } from '../lib/format';
+import { useClusterNames, usePoolNames } from '../components/use-names';
+import { capitalize, formatDuration, formatTimestamp } from '../lib/format';
 
 const ALL = 'all';
 
@@ -32,25 +32,20 @@ export default function JobsPage() {
   const [result, setResult] = useState('');
   const jobs = useJobs(poolId, result);
   const pools = usePools();
+  const poolName = usePoolNames();
   const clusterName = useClusterNames();
 
-  const poolNames = useMemo(
-    () => new Map((pools.data ?? []).map((pool) => [pool.id, pool.name])),
-    [pools.data],
-  );
-  // DataTable caches what an accessor returns per row and only rebuilds its rows when `data`
-  // changes. A name looked up inside an accessor would stay stuck on the id when the lookup
-  // loads after the list, so the names are resolved into the rows instead.
+  // Names go into the rows, see useNames.
   const items = useMemo(
     () =>
       jobs.data?.pages.flatMap((page) =>
         page.items.map((job) => ({
           ...job,
-          pool_name: poolNames.get(job.pool_id) ?? job.pool_id,
-          cluster_name: job.cluster_id ? clusterName(job.cluster_id) : '-',
+          pool_name: poolName(job.pool_id),
+          cluster_name: clusterName(job.cluster_id),
         })),
       ),
-    [jobs.data, poolNames, clusterName],
+    [jobs.data, poolName, clusterName],
   );
 
   const columns = useMemo(
@@ -113,7 +108,7 @@ export default function JobsPage() {
           <SelectItem value={ALL}>All results</SelectItem>
           {RESULTS.map((value) => (
             <SelectItem key={value} value={value}>
-              {value.charAt(0).toUpperCase() + value.slice(1)}
+              {capitalize(value)}
             </SelectItem>
           ))}
         </SelectContent>

@@ -2,7 +2,6 @@ package controller
 
 import (
 	"context"
-	"errors"
 
 	"github.com/actions/scaleset"
 	"github.com/actions/scaleset/listener"
@@ -37,31 +36,20 @@ type ClientFactory interface {
 	NewClient(ctx context.Context, conn core.Connection) (ScaleSetClient, error)
 }
 
-// ClientFactoryFunc adapts a function to ClientFactory.
-type ClientFactoryFunc func(ctx context.Context, conn core.Connection) (ScaleSetClient, error)
-
-func (f ClientFactoryFunc) NewClient(ctx context.Context, conn core.Connection) (ScaleSetClient, error) {
-	return f(ctx, conn)
-}
-
 // NewScaleSetClientFactory wraps a builder of real scaleset clients, typically
 // (*github.ScaleSetClientFactory).NewClient.
 func NewScaleSetClientFactory(build func(core.Connection) (*scaleset.Client, error)) ClientFactory {
-	return ClientFactoryFunc(func(_ context.Context, conn core.Connection) (ScaleSetClient, error) {
-		if build == nil {
-			return nil, errors.New("no scale set client builder configured")
-		}
-		c, err := build(conn)
-		if err != nil {
-			return nil, err
-		}
-		return WrapScaleSetClient(c), nil
-	})
+	return clientBuilder(build)
 }
 
-// WrapScaleSetClient adapts a *scaleset.Client to ScaleSetClient.
-func WrapScaleSetClient(c *scaleset.Client) ScaleSetClient {
-	return realClient{c}
+type clientBuilder func(core.Connection) (*scaleset.Client, error)
+
+func (build clientBuilder) NewClient(_ context.Context, conn core.Connection) (ScaleSetClient, error) {
+	c, err := build(conn)
+	if err != nil {
+		return nil, err
+	}
+	return realClient{c}, nil
 }
 
 type realClient struct {

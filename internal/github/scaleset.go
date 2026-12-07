@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"net/http"
 	"strconv"
 
 	"github.com/actions/scaleset"
@@ -18,10 +17,7 @@ const SystemName = "oakestra-github-runner"
 type ScaleSetClientFactory struct {
 	// Version is reported in the scale set client's system info.
 	Version string
-	// HTTPClient is optional. Nil uses the scaleset package's default client, which already
-	// has timeouts tuned for its long poll.
-	HTTPClient *http.Client
-	Logger     *slog.Logger
+	Logger  *slog.Logger
 }
 
 // NewScaleSetClientFactory returns a factory reporting version to GitHub.
@@ -35,7 +31,7 @@ func (f *ScaleSetClientFactory) NewClient(conn core.Connection) (*scaleset.Clien
 	if conn.Status != core.ConnectionReady {
 		return nil, fmt.Errorf("connection %q is not ready (status %s)", conn.Name, conn.Status)
 	}
-	cu, err := ParseConfigURL(conn.ConfigURL)
+	cu, err := core.ParseConfigURL(conn.ConfigURL)
 	if err != nil {
 		return nil, err
 	}
@@ -44,10 +40,8 @@ func (f *ScaleSetClientFactory) NewClient(conn core.Connection) (*scaleset.Clien
 		Version:   f.Version,
 		Subsystem: "controller",
 	}
+	// The scaleset package's default HTTP client has timeouts tuned for its long poll.
 	var opts []scaleset.HTTPOption
-	if f.HTTPClient != nil {
-		opts = append(opts, scaleset.WithHTTPClient(f.HTTPClient))
-	}
 	if f.Logger != nil {
 		opts = append(opts, scaleset.WithLogger(f.Logger))
 	}

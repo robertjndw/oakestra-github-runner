@@ -1,5 +1,6 @@
 import { describeError, useAddonApi } from '@oakestra/dashboard-sdk';
 
+import { READ_ONLY_REASON } from '../components/permissions';
 import type { ApiErrorBody } from './types';
 
 export class ApiError extends Error {
@@ -67,7 +68,7 @@ export function useSend(): Send {
 
 export function errorMessage(error: unknown): string {
   if (error instanceof ApiError) {
-    return error.isForbidden ? 'Only administrators can change this.' : error.message;
+    return error.isForbidden ? READ_ONLY_REASON : error.message;
   }
   return describeError(error);
 }
