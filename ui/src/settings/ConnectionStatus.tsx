@@ -18,6 +18,7 @@ import {
   QueryErrorAlert,
   QueryState,
   SectionCard,
+  Stack,
   StatusBadge,
   Subsection,
 } from '@oakestra/ui';
@@ -266,8 +267,10 @@ function GitHubConnections() {
 export function ConnectionStatus({ oakestra }: { oakestra: OakestraStatus }) {
   return (
     <SectionCard title="Connection status">
-      <OakestraLogin oakestra={oakestra} />
-      <GitHubConnections />
+      <Stack gap="lg">
+        <OakestraLogin oakestra={oakestra} />
+        <GitHubConnections />
+      </Stack>
     </SectionCard>
   );
 }
