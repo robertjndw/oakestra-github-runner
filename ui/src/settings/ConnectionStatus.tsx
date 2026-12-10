@@ -6,9 +6,11 @@ import {
   Badge,
   Button,
   ConfirmDialog,
+  DisabledReason,
   EmptyState,
   Fact,
   FactList,
+  Inline,
   Item,
   ItemActions,
   ItemContent,
@@ -21,6 +23,7 @@ import {
   Stack,
   StatusBadge,
   Subsection,
+  captionClassName,
 } from '@oakestra/ui';
 import { ExternalLinkIcon, LinkIcon, RefreshCwIcon, Trash2Icon } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
@@ -55,7 +58,11 @@ function OakestraLogin({ oakestra }: { oakestra: OakestraStatus }) {
       {oakestra.configured ? (
         <FactList>
           <Fact label="Source">
-            {oakestra.source === 'env' ? 'Environment variables' : oakestra.source === 'stored' ? 'Entered here' : undefined}
+            {oakestra.source === 'env'
+              ? 'Environment variables'
+              : oakestra.source === 'stored'
+                ? 'Entered here'
+                : undefined}
           </Fact>
           <Fact label="Username">{oakestra.username}</Fact>
           <Fact label="Organization">{oakestra.organization || undefined}</Fact>
@@ -67,7 +74,7 @@ function OakestraLogin({ oakestra }: { oakestra: OakestraStatus }) {
         </Alert>
       ) : null}
       {oakestra.source === 'env' ? (
-        <p className="ghr:text-sm ghr:text-muted-foreground">
+        <p className={captionClassName}>
           These credentials come from the backend&apos;s environment variables and cannot be changed here.
         </p>
       ) : null}
@@ -88,7 +95,7 @@ function InstallationStep({ connection }: { connection: Connection }) {
           The GitHub App exists but is not installed yet. Install it on{' '}
           <span className="ghr:font-medium">{target(connection)}</span>, then choose the installation.
         </p>
-        <div className="ghr:flex ghr:flex-wrap ghr:gap-2">
+        <Inline gap="sm">
           {connection.app_html_url ? (
             <Button asChild size="sm">
               <a href={`${connection.app_html_url}/installations/new`} target="_blank" rel="noreferrer">
@@ -99,12 +106,12 @@ function InstallationStep({ connection }: { connection: Connection }) {
           <Button
             size="sm"
             variant="outline"
-            disabled={installations.isFetching}
+            loading={installations.isFetching}
             onClick={() => void installations.refetch()}
           >
             <RefreshCwIcon aria-hidden /> Refresh installations
           </Button>
-        </div>
+        </Inline>
         {installations.isError ? (
           <QueryErrorAlert
             title="Could not load the installations"
@@ -122,14 +129,16 @@ function InstallationStep({ connection }: { connection: Connection }) {
                   <ItemDescription>{installation.target_type}</ItemDescription>
                 </ItemContent>
                 <ItemActions>
-                  <Button
-                    size="sm"
-                    disabled={!canWrite || select.isPending}
-                    title={canWrite ? undefined : READ_ONLY_REASON}
-                    onClick={() => select.mutate({ connectionId: connection.id, installationId: installation.id })}
-                  >
-                    Use this installation
-                  </Button>
+                  <DisabledReason reason={canWrite ? undefined : READ_ONLY_REASON}>
+                    <Button
+                      size="sm"
+                      disabled={!canWrite}
+                      loading={select.isPending}
+                      onClick={() => select.mutate({ connectionId: connection.id, installationId: installation.id })}
+                    >
+                      Use this installation
+                    </Button>
+                  </DisabledReason>
                 </ItemActions>
               </Item>
             ))}
@@ -187,7 +196,7 @@ function GitHubConnections() {
 
   return (
     <Subsection title="GitHub connections" description="Organizations and repositories your pools can serve.">
-      {finishing ? <p className="ghr:text-sm ghr:text-muted-foreground">Finishing the GitHub App setup...</p> : null}
+      {finishing ? <p className={captionClassName}>Finishing the GitHub App setup...</p> : null}
       <QueryState query={connections} scope="section" errorTitle="Could not load the connections">
         {(list) => (
           <>
@@ -198,6 +207,7 @@ function GitHubConnections() {
               ))}
             {list.length === 0 ? (
               <EmptyState
+                size="sm"
                 icon={<LinkIcon aria-hidden />}
                 title="No connections yet"
                 description="Add one with a GitHub App or a token below."
@@ -213,22 +223,23 @@ function GitHubConnections() {
                       </ItemTitle>
                       <ItemDescription>
                         <a href={connection.config_url} target="_blank" rel="noreferrer">
-                          {target(connection)}
+                          {target(connection)} <ExternalLinkIcon aria-hidden className="ghr:inline ghr:size-3" />
                         </a>
                       </ItemDescription>
                     </ItemContent>
                     <ItemActions>
                       <ConnectionStatusBadge status={connection.status} />
-                      <Button
-                        variant="ghost"
-                        size="icon-sm"
-                        aria-label={`Delete ${connection.name}`}
-                        disabled={!canWrite}
-                        title={canWrite ? undefined : READ_ONLY_REASON}
-                        onClick={() => setDeleting(connection)}
-                      >
-                        <Trash2Icon aria-hidden />
-                      </Button>
+                      <DisabledReason reason={canWrite ? undefined : READ_ONLY_REASON}>
+                        <Button
+                          variant="ghost"
+                          size="icon-sm"
+                          aria-label={`Delete ${connection.name}`}
+                          disabled={!canWrite}
+                          onClick={() => setDeleting(connection)}
+                        >
+                          <Trash2Icon aria-hidden />
+                        </Button>
+                      </DisabledReason>
                     </ItemActions>
                   </Item>
                 ))}
@@ -242,7 +253,7 @@ function GitHubConnections() {
         onOpenChange={(open) => {
           if (!open) closeDelete();
         }}
-        title={`Delete ${deleting?.name ?? 'the connection'}?`}
+        title={deleting ? `Delete connection ${deleting.name}?` : 'Delete the connection?'}
         description="The stored credential is removed. A GitHub App stays in your GitHub account and has to be removed there."
         // The dialog stays open with the reason, which for a 409 is what to do first.
         error={
@@ -252,7 +263,7 @@ function GitHubConnections() {
               : describeError(remove.error)
             : undefined
         }
-        confirmLabel="Delete"
+        confirmLabel="Delete connection"
         pendingLabel="Deleting..."
         destructive
         pending={remove.isPending}

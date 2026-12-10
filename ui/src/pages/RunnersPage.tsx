@@ -2,12 +2,11 @@ import { useAddonPath } from '@oakestra/dashboard-sdk';
 import {
   Button,
   EmptyState,
-  Fact,
-  FactList,
   Item,
   ItemActions,
   ItemContent,
   ItemTitle,
+  MetaList,
   Page,
   QueryState,
   RelativeTime,
@@ -80,17 +79,19 @@ export default function RunnersPage() {
               <Item>
                 <ItemContent>
                   <ItemTitle className="ghr:font-mono">{runner.name}</ItemTitle>
-                  <FactList layout="inline">
-                    <Fact label="Pool">{runner.pool_name}</Fact>
-                    <Fact label="Cluster">{runner.cluster_name}</Fact>
-                    <Fact label="Worker">
-                      {runner.worker_id ? <span className="ghr:font-mono">{runner.worker_id}</span> : undefined}
-                    </Fact>
-                    <Fact label="Job">{runner.job_request_id ? `#${runner.job_request_id}` : undefined}</Fact>
-                    <Fact label="Created">
-                      <RelativeTime value={runner.created_at} />
-                    </Fact>
-                  </FactList>
+                  <MetaList size="xs">
+                    <span>{runner.pool_name}</span>
+                    <span>{runner.cluster_name}</span>
+                    {runner.worker_id ? (
+                      <span>
+                        Worker <span className="ghr:font-mono">{runner.worker_id}</span>
+                      </span>
+                    ) : null}
+                    {runner.job_request_id ? <span>Job {runner.job_request_id}</span> : null}
+                    <span>
+                      Created <RelativeTime value={runner.created_at} />
+                    </span>
+                  </MetaList>
                 </ItemContent>
                 <ItemActions>
                   <OakestraStatusBadge status={runner.oakestra_status} />

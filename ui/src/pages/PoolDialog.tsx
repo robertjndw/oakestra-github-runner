@@ -296,14 +296,16 @@ export function PoolDialog({
         <TextField
           name="node"
           label="Node"
+          optional
           autoComplete="off"
           disabled={!cluster}
-          placeholder={cluster ? 'Optional' : 'Pick a cluster first'}
+          placeholder={cluster ? undefined : 'Pick a cluster first'}
           description="Hostname of one worker node in the cluster. Leave empty to let Oakestra pick."
         />
         <TextField
           name="runner_group"
           label="Runner group"
+          optional
           autoComplete="off"
           placeholder="default"
           description="Has to exist on GitHub already. Use one to limit which repositories may use this pool."
@@ -311,6 +313,7 @@ export function PoolDialog({
         <TextField
           name="image"
           label="Image override"
+          optional
           mono
           autoComplete="off"
           spellCheck={false}

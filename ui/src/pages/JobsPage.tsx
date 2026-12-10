@@ -2,14 +2,13 @@ import { useListParams } from '@oakestra/dashboard-sdk';
 import {
   Button,
   EmptyState,
-  Fact,
-  FactList,
   FilterChips,
   Item,
   ItemActions,
   ItemContent,
   ItemDescription,
   ItemTitle,
+  MetaList,
   OptionSelect,
   Page,
   QueryState,
@@ -120,42 +119,53 @@ export default function JobsPage() {
                 }
               />
             }
-            renderItem={(job) => (
-              <Item>
-                <ItemContent>
-                  <ItemTitle>{job.repository}</ItemTitle>
-                  <ItemDescription>
-                    {job.job_name} in {workflowName(job.workflow_ref)}
-                  </ItemDescription>
-                  <FactList layout="inline">
-                    <Fact label="Pool">{job.pool_name}</Fact>
-                    <Fact label="Queued">
-                      {job.queued_at ? <RelativeTime value={job.queued_at} /> : undefined}
-                    </Fact>
-                    <Fact label="Finished">
-                      {job.finished_at ? <RelativeTime value={job.finished_at} /> : undefined}
-                    </Fact>
-                    <Fact label="Took">{durationOf(job) === undefined ? undefined : formatDuration(durationOf(job))}</Fact>
-                    <Fact label="Runner">
-                      {job.runner_name ? <span className="ghr:font-mono">{job.runner_name}</span> : undefined}
-                    </Fact>
-                    <Fact label="Cluster">{job.cluster_id ? job.cluster_name : undefined}</Fact>
-                    <Fact label="Worker">
-                      {job.worker_id ? <span className="ghr:font-mono">{job.worker_id}</span> : undefined}
-                    </Fact>
-                  </FactList>
-                </ItemContent>
-                <ItemActions>
-                  <JobResultBadge result={job.result} />
-                </ItemActions>
-              </Item>
-            )}
+            renderItem={(job) => {
+              const took = durationOf(job);
+              return (
+                <Item>
+                  <ItemContent>
+                    <ItemTitle>{job.repository}</ItemTitle>
+                    <ItemDescription>
+                      {job.job_name} in {workflowName(job.workflow_ref)}
+                    </ItemDescription>
+                    <MetaList size="xs">
+                      <span>{job.pool_name}</span>
+                      {job.queued_at ? (
+                        <span>
+                          Queued <RelativeTime value={job.queued_at} />
+                        </span>
+                      ) : null}
+                      {job.finished_at ? (
+                        <span>
+                          Finished <RelativeTime value={job.finished_at} />
+                        </span>
+                      ) : null}
+                      {took === undefined ? null : <span>Took {formatDuration(took)}</span>}
+                      {job.runner_name ? (
+                        <span>
+                          Runner <span className="ghr:font-mono">{job.runner_name}</span>
+                        </span>
+                      ) : null}
+                      {job.cluster_id ? <span>{job.cluster_name}</span> : null}
+                      {job.worker_id ? (
+                        <span>
+                          Worker <span className="ghr:font-mono">{job.worker_id}</span>
+                        </span>
+                      ) : null}
+                    </MetaList>
+                  </ItemContent>
+                  <ItemActions>
+                    <JobResultBadge result={job.result} />
+                  </ItemActions>
+                </Item>
+              );
+            }}
           />
         )}
       </QueryState>
       {jobs.hasNextPage ? (
         <div className="ghr:flex ghr:justify-center">
-          <Button variant="outline" disabled={jobs.isFetchingNextPage} onClick={() => void jobs.fetchNextPage()}>
+          <Button variant="outline" loading={jobs.isFetchingNextPage} onClick={() => void jobs.fetchNextPage()}>
             {jobs.isFetchingNextPage ? 'Loading...' : 'Load more'}
           </Button>
         </div>

@@ -184,7 +184,8 @@ export function SettingsEditor({ oakestra }: { oakestra: OakestraStatus }) {
             name="oakestra.organization"
             label="Organization"
             autoComplete="off"
-            description="Optional. Leave empty for the root organization."
+            optional
+            description="Leave empty for the root organization."
           />
         </FormSection>
       ) : null}

@@ -1,6 +1,8 @@
 import type { ClusterContext } from '@oakestra/dashboard-sdk';
 import { useAddonPath } from '@oakestra/dashboard-sdk';
 import {
+  Button,
+  EmptyState,
   Item,
   ItemActions,
   ItemContent,
@@ -9,6 +11,7 @@ import {
   QueryState,
   RelativeTime,
   Stack,
+  captionClassName,
 } from '@oakestra/ui';
 import { Link } from 'react-router';
 
@@ -24,7 +27,7 @@ export function ClusterRunnersWidget({ clusterId }: ClusterContext) {
       {(list) => {
         const here = list.filter((runner) => runner.cluster_id === clusterId);
         if (here.length === 0) {
-          return <p className="ghr:text-sm ghr:text-muted-foreground">No runners on this cluster right now.</p>;
+          return <EmptyState size="sm" title="No runners on this cluster" />;
         }
         return (
           <Stack gap="sm">
@@ -36,14 +39,16 @@ export function ClusterRunnersWidget({ clusterId }: ClusterContext) {
                   </ItemContent>
                   <ItemActions>
                     <RunnerStateBadge state={runner.state} />
-                    <RelativeTime value={runner.created_at} className="ghr:text-sm ghr:text-muted-foreground" />
+                    <RelativeTime value={runner.created_at} className={captionClassName} />
                   </ItemActions>
                 </Item>
               ))}
             </ItemGroup>
-            <Link className="ghr:text-sm ghr:underline ghr:underline-offset-2" to={addonPath('runners')}>
-              All runners
-            </Link>
+            <div>
+              <Button asChild variant="outline" size="sm">
+                <Link to={addonPath('runners')}>View runners</Link>
+              </Button>
+            </div>
           </Stack>
         );
       }}

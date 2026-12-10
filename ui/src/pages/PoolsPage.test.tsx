@@ -1,4 +1,5 @@
 import { createFakeBackend, deferred, renderInHost } from '@oakestra/dashboard-sdk/testing';
+import { TooltipProvider } from '@oakestra/ui';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
@@ -14,7 +15,12 @@ const routes = {
 
 describe('PoolsPage', () => {
   it('shows a pool last_error in the list', async () => {
-    renderInHost(<PoolsPage />, { ...host(), backend: createFakeBackend(routes) });
+    renderInHost(
+      <TooltipProvider>
+        <PoolsPage />
+      </TooltipProvider>,
+      { ...host(), backend: createFakeBackend(routes) },
+    );
 
     expect(await screen.findByText('scale set rejected the name')).toBeInTheDocument();
     expect(screen.getByText('Error')).toBeInTheDocument();
@@ -22,10 +28,15 @@ describe('PoolsPage', () => {
 
   it('resolves connection names that arrive after the pools', async () => {
     const connections = deferred<unknown>();
-    renderInHost(<PoolsPage />, {
-      ...host(),
-      backend: createFakeBackend({ ...routes, 'GET /connections': () => connections.promise }),
-    });
+    renderInHost(
+      <TooltipProvider>
+        <PoolsPage />
+      </TooltipProvider>,
+      {
+        ...host(),
+        backend: createFakeBackend({ ...routes, 'GET /connections': () => connections.promise }),
+      },
+    );
 
     expect(await screen.findByText('c1')).toBeInTheDocument();
     connections.resolve([readyConnection]);
@@ -33,17 +44,27 @@ describe('PoolsPage', () => {
   });
 
   it('disables creating and changing pools for non-admins', async () => {
-    renderInHost(<PoolsPage />, { ...host({ admin: false }), backend: createFakeBackend(routes) });
+    renderInHost(
+      <TooltipProvider>
+        <PoolsPage />
+      </TooltipProvider>,
+      { ...host({ admin: false }), backend: createFakeBackend(routes) },
+    );
 
     const create = screen.getByRole('button', { name: /Create pool/ });
     expect(create).toBeDisabled();
-    expect(create.title).toMatch(/administrators/);
+    expect(screen.getByText('Only administrators can change this.')).toBeInTheDocument();
     expect(await screen.findByText(/only administrators can change it/)).toBeInTheDocument();
   });
 
   it('opens the create dialog for admins', async () => {
     const user = userEvent.setup();
-    renderInHost(<PoolsPage />, { ...host(), backend: createFakeBackend(routes) });
+    renderInHost(
+      <TooltipProvider>
+        <PoolsPage />
+      </TooltipProvider>,
+      { ...host(), backend: createFakeBackend(routes) },
+    );
 
     const create = screen.getByRole('button', { name: /Create pool/ });
     expect(create).toBeEnabled();
@@ -57,7 +78,12 @@ describe('PoolsPage', () => {
       ...routes,
       'POST /pools': () => errorResponse(403, 'forbidden', 'the Admin role is required'),
     });
-    const { notify } = renderInHost(<PoolsPage />, { ...host(), backend });
+    const { notify } = renderInHost(
+      <TooltipProvider>
+        <PoolsPage />
+      </TooltipProvider>,
+      { ...host(), backend },
+    );
 
     await user.click(screen.getByRole('button', { name: /Create pool/ }));
     const dialog = await screen.findByRole('dialog');
@@ -77,11 +103,16 @@ describe('PoolsPage', () => {
       ...routes,
       'DELETE /pools/:id': () => errorResponse(500, 'internal', 'internal error'),
     });
-    const { notify } = renderInHost(<PoolsPage />, { ...host(), backend });
+    const { notify } = renderInHost(
+      <TooltipProvider>
+        <PoolsPage />
+      </TooltipProvider>,
+      { ...host(), backend },
+    );
 
     await user.click(await screen.findByRole('button', { name: /Actions for/ }));
     await user.click(await screen.findByRole('menuitem', { name: 'Delete' }));
-    await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Delete' }));
+    await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Delete pool' }));
 
     // The dialog closes once the mutation settled, after every error handler ran.
     await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());

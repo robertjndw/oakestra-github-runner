@@ -1,4 +1,5 @@
 import { createFakeBackend, type FakeRoutes, json, renderInHost } from '@oakestra/dashboard-sdk/testing';
+import { TooltipProvider } from '@oakestra/ui';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useLocation } from 'react-router';
@@ -36,10 +37,10 @@ function setup(routes: FakeRoutes, options: { admin?: boolean; route?: string } 
     ...routes,
   });
   const view = renderInHost(
-    <>
+    <TooltipProvider>
       <SettingsPage />
       <Location />
-    </>,
+    </TooltipProvider>,
     { ...host({ admin: options.admin }), backend, route: options.route },
   );
   return { ...view, backend, events };
@@ -83,7 +84,9 @@ describe('GitHub App manifest flow', () => {
   it('binds the chosen installation', async () => {
     const { backend, events } = setup({
       'GET /connections': () => [pendingApp],
-      'GET /connections/c2/installations': () => [{ id: 77, account: 'acme', target_type: 'Organization', html_url: 'x' }],
+      'GET /connections/c2/installations': () => [
+        { id: 77, account: 'acme', target_type: 'Organization', html_url: 'x' },
+      ],
       'PUT /connections/c2/installation': () => ({ ...pendingApp, status: 'ready' }),
     });
 
@@ -151,9 +154,7 @@ describe('token connections', () => {
     await events.type(screen.getByLabelText('Token'), 'ghp_secret');
     await events.click(saveButton());
 
-    await waitFor(() =>
-      expect(notify.calls).toEqual([{ level: 'success', message: 'Connection created' }]),
-    );
+    await waitFor(() => expect(notify.calls).toEqual([{ level: 'success', message: 'Connection created' }]));
     expect(backend.calls.find((call) => call.method === 'POST')?.body).toEqual({
       name: 'acme',
       config_url: 'https://github.com/acme/repo',
@@ -217,7 +218,7 @@ describe('connections and credentials', () => {
 
     await events.click(await screen.findByRole('button', { name: 'Delete acme' }));
     const dialog = await screen.findByRole('alertdialog');
-    await events.click(within(dialog).getByRole('button', { name: 'Delete' }));
+    await events.click(within(dialog).getByRole('button', { name: 'Delete connection' }));
 
     expect(await within(dialog).findByText(/Pools still use this connection/)).toBeInTheDocument();
   });
@@ -250,9 +251,7 @@ describe('connections and credentials', () => {
         password: 'secret',
       }),
     );
-    await waitFor(() =>
-      expect(notify.calls).toEqual([{ level: 'success', message: 'Oakestra credentials saved' }]),
-    );
+    await waitFor(() => expect(notify.calls).toEqual([{ level: 'success', message: 'Oakestra credentials saved' }]));
   });
 
   it('keeps a stored password write-only and asks for it again to change the user', async () => {
@@ -275,7 +274,9 @@ describe('without the Admin role', () => {
       {
         'GET /status': () => storedStatus,
         'GET /connections': () => [readyConnection, pendingApp],
-        'GET /connections/c2/installations': () => [{ id: 77, account: 'acme', target_type: 'Organization', html_url: 'x' }],
+        'GET /connections/c2/installations': () => [
+          { id: 77, account: 'acme', target_type: 'Organization', html_url: 'x' },
+        ],
       },
       { admin: false },
     );

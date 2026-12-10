@@ -40,7 +40,7 @@ describe('RunnersPage', () => {
     // Oakestra's constant in words, see wording.md.
     expect(screen.getByText('Running')).toBeInTheDocument();
     expect(await screen.findByText('edge')).toBeInTheDocument();
-    expect(screen.getByText('#42')).toBeInTheDocument();
+    expect(screen.getByText('Job 42')).toBeInTheDocument();
   });
 
   it('resolves pool and cluster names that arrive after the runners', async () => {

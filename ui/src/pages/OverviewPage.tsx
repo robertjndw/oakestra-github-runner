@@ -2,6 +2,7 @@ import { useAddonPath } from '@oakestra/dashboard-sdk';
 import {
   Button,
   CopyButton,
+  EmptyState,
   InlineCode,
   Item,
   ItemActions,
@@ -110,7 +111,7 @@ function SetupChecklist({ status }: { status: Status }) {
               </ItemContent>
               {step.state === 'done' ? null : (
                 <ItemActions>
-                  <Button asChild size="sm" variant={step.state === 'error' ? 'destructive' : 'default'}>
+                  <Button asChild size="sm" variant={step.state === 'error' ? 'outline' : 'default'}>
                     <Link to={addonPath(step.page)}>{step.action}</Link>
                   </Button>
                 </ItemActions>
@@ -139,7 +140,7 @@ function RunsOnSnippets() {
       <QueryState query={pools} scope="section" errorTitle="Could not load the pools">
         {(list) =>
           list.length === 0 ? (
-            <p className="ghr:text-sm ghr:text-muted-foreground">No pools yet. Create one to get a runs-on value.</p>
+            <EmptyState size="sm" title="No pools yet" description="Create a pool to get a runs-on value." />
           ) : (
             <ItemGroup>
               {list.map((pool) => (
@@ -151,7 +152,11 @@ function RunsOnSnippets() {
                   </ItemContent>
                   <ItemActions>
                     {pool.enabled ? null : <StatusBadge tone="neutral">Disabled</StatusBadge>}
-                    <CopyButton value={`runs-on: ${pool.name}`} label={`Copy runs-on for ${pool.name}`} />
+                    <CopyButton
+                      size="icon-xs"
+                      value={`runs-on: ${pool.name}`}
+                      label={`Copy runs-on for ${pool.name}`}
+                    />
                   </ItemActions>
                 </Item>
               ))}

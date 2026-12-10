@@ -4,20 +4,21 @@ import {
   AlertDescription,
   Button,
   ConfirmDialog,
-  DropdownMenuItem,
+  DisabledReason,
   EmptyState,
-  Fact,
-  FactList,
   InlineCode,
   Item,
   ItemActions,
   ItemContent,
   ItemDescription,
   ItemTitle,
+  MetaList,
   Page,
   QueryState,
   RowMenu,
+  RowMenuItem,
   formatMegabytes,
+  plural,
 } from '@oakestra/ui';
 import { DataList } from '@oakestra/ui/data-table';
 import { LayersIcon, PlusIcon } from 'lucide-react';
@@ -70,9 +71,11 @@ export default function PoolsPage() {
   const hasReadyConnection = connections.data?.some((connection) => connection.status === 'ready');
 
   const createButton = (
-    <Button disabled={!canWrite} title={canWrite ? undefined : READ_ONLY_REASON} onClick={() => setEditing('new')}>
-      <PlusIcon aria-hidden /> Create pool
-    </Button>
+    <DisabledReason reason={canWrite ? undefined : READ_ONLY_REASON}>
+      <Button disabled={!canWrite} onClick={() => setEditing('new')}>
+        <PlusIcon aria-hidden /> Create pool
+      </Button>
+    </DisabledReason>
   );
 
   return (
@@ -129,25 +132,34 @@ export default function PoolsPage() {
                   {pool.last_error ? (
                     <ItemDescription className="ghr:text-destructive">{pool.last_error}</ItemDescription>
                   ) : null}
-                  <FactList layout="inline">
-                    <Fact label="Connection">{pool.connection_name}</Fact>
-                    <Fact label="Size">
+                  <MetaList size="xs">
+                    <span>{pool.connection_name}</span>
+                    <span>
                       {pool.vcpus} vCPU, {formatMegabytes(pool.memory_mb)}
-                    </Fact>
-                    <Fact label="Architecture">{pool.arch || 'Any'}</Fact>
-                    <Fact label="Max runners">{pool.max_runners}</Fact>
-                    <Fact label="Placement">{placement(pool)}</Fact>
-                  </FactList>
+                    </span>
+                    <span>{pool.arch || 'Any architecture'}</span>
+                    <span>Up to {plural(pool.max_runners, 'runner')}</span>
+                    <span>{placement(pool)}</span>
+                  </MetaList>
                 </ItemContent>
                 <ItemActions>
                   <PoolStatusBadge pool={pool} />
                   <RowMenu label={`Actions for ${pool.name}`} size="icon-sm">
-                    <DropdownMenuItem disabled={!canWrite} onSelect={() => setEditing(pool)}>
+                    <RowMenuItem
+                      disabled={!canWrite}
+                      disabledReason={READ_ONLY_REASON}
+                      onSelect={() => setEditing(pool)}
+                    >
                       Edit
-                    </DropdownMenuItem>
-                    <DropdownMenuItem variant="destructive" disabled={!canWrite} onSelect={() => setDeleting(pool)}>
+                    </RowMenuItem>
+                    <RowMenuItem
+                      variant="destructive"
+                      disabled={!canWrite}
+                      disabledReason={READ_ONLY_REASON}
+                      onSelect={() => setDeleting(pool)}
+                    >
                       Delete
-                    </DropdownMenuItem>
+                    </RowMenuItem>
                   </RowMenu>
                 </ItemActions>
               </Item>
@@ -171,9 +183,9 @@ export default function PoolsPage() {
         onOpenChange={(open) => {
           if (!open) setDeleting(null);
         }}
-        title={`Delete ${deleting?.name ?? 'the pool'}?`}
+        title={deleting ? `Delete pool ${deleting.name}?` : 'Delete the pool?'}
         description="Its runners are removed right away, so jobs running on them fail. Workflows that still use the name in runs-on stay queued. To let running jobs finish, disable the pool instead and delete it later."
-        confirmLabel="Delete"
+        confirmLabel="Delete pool"
         pendingLabel="Deleting..."
         destructive
         pending={deletePool.isPending}
