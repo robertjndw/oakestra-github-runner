@@ -2,19 +2,27 @@ import { useAddonPath } from '@oakestra/dashboard-sdk';
 import {
   Button,
   CopyButton,
-  PageHeader,
+  InlineCode,
+  Item,
+  ItemActions,
+  ItemContent,
+  ItemDescription,
+  ItemGroup,
+  ItemMedia,
+  ItemTitle,
+  Page,
+  QueryState,
   SectionCard,
-  Skeleton,
   StatCard,
   StatGroup,
   StatusBadge,
+  StatusDot,
+  type StatusTone,
 } from '@oakestra/ui';
-import { CheckCircle2Icon, CircleDashedIcon, TriangleAlertIcon } from 'lucide-react';
 import { Link } from 'react-router';
 
 import { usePools, useStatus } from '../api/hooks';
 import type { Status } from '../api/types';
-import { QueryError } from '../components/QueryError';
 
 type StepState = 'done' | 'todo' | 'error';
 
@@ -74,11 +82,8 @@ export function buildSteps(status: Status): Step[] {
   ];
 }
 
-function StepIcon({ state }: { state: StepState }) {
-  if (state === 'done') return <CheckCircle2Icon aria-hidden className="ghr:size-5 ghr:text-success" />;
-  if (state === 'error') return <TriangleAlertIcon aria-hidden className="ghr:size-5 ghr:text-destructive" />;
-  return <CircleDashedIcon aria-hidden className="ghr:size-5 ghr:text-muted-foreground" />;
-}
+const STEP_TONES: Record<StepState, StatusTone> = { done: 'success', todo: 'neutral', error: 'destructive' };
+const STEP_WORDS: Record<StepState, string> = { done: 'done', todo: 'to do', error: 'failed' };
 
 function SetupChecklist({ status }: { status: Status }) {
   const addonPath = useAddonPath();
@@ -89,24 +94,28 @@ function SetupChecklist({ status }: { status: Status }) {
       title="Setup"
       description={complete ? 'Everything is in place.' : 'Finish these steps to run jobs on Oakestra.'}
     >
-      <ol className="ghr:divide-y ghr:divide-border" aria-label="Setup steps">
+      <ol aria-label="Setup steps">
         {steps.map((step) => (
-          <li key={step.id} data-state={step.state} className="ghr:flex ghr:items-start ghr:gap-3 ghr:py-3 ghr:first:pt-0 ghr:last:pb-0">
-            <StepIcon state={step.state} />
-            <div className="ghr:min-w-0 ghr:flex-1">
-              <p className="ghr:text-sm ghr:font-medium">
-                {step.title}
-                <span className="ghr:sr-only">
-                  {step.state === 'done' ? ' (done)' : step.state === 'error' ? ' (failed)' : ' (to do)'}
-                </span>
-              </p>
-              <p className="ghr:text-sm ghr:text-muted-foreground">{step.detail}</p>
-            </div>
-            {step.state === 'done' ? null : (
-              <Button asChild size="sm" variant={step.state === 'error' ? 'destructive' : 'default'}>
-                <Link to={addonPath(step.page)}>{step.action}</Link>
-              </Button>
-            )}
+          <li key={step.id} data-state={step.state}>
+            <Item size="sm">
+              <ItemMedia>
+                <StatusDot tone={STEP_TONES[step.state]} />
+              </ItemMedia>
+              <ItemContent>
+                <ItemTitle>
+                  {step.title}
+                  <span className="ghr:sr-only"> ({STEP_WORDS[step.state]})</span>
+                </ItemTitle>
+                <ItemDescription>{step.detail}</ItemDescription>
+              </ItemContent>
+              {step.state === 'done' ? null : (
+                <ItemActions>
+                  <Button asChild size="sm" variant={step.state === 'error' ? 'destructive' : 'default'}>
+                    <Link to={addonPath(step.page)}>{step.action}</Link>
+                  </Button>
+                </ItemActions>
+              )}
+            </Item>
           </li>
         ))}
       </ol>
@@ -121,31 +130,35 @@ function RunsOnSnippets() {
     <SectionCard
       title="Use a pool in a workflow"
       description="Set runs-on to the name of a pool. This works in workflows of the organization or repository the pool is connected to."
-      action={
+      actions={
         <Button asChild size="sm" variant="outline">
           <Link to={addonPath('pools')}>Manage pools</Link>
         </Button>
       }
     >
-      {pools.isPending ? (
-        <Skeleton className="ghr:h-10 ghr:w-full" />
-      ) : pools.isError ? (
-        <QueryError title="Could not load the pools" error={pools.error} onRetry={() => void pools.refetch()} />
-      ) : pools.data.length === 0 ? (
-        <p className="ghr:text-sm ghr:text-muted-foreground">No pools yet. Create one to get a runs-on value.</p>
-      ) : (
-        <ul className="ghr:space-y-2">
-          {pools.data.map((pool) => (
-            <li key={pool.id} className="ghr:flex ghr:items-center ghr:gap-2">
-              <code className="ghr:min-w-0 ghr:flex-1 ghr:truncate ghr:rounded-md ghr:border ghr:bg-muted ghr:px-3 ghr:py-1.5 ghr:font-mono ghr:text-sm">
-                runs-on: {pool.name}
-              </code>
-              {pool.enabled ? null : <StatusBadge tone="neutral">Disabled</StatusBadge>}
-              <CopyButton value={`runs-on: ${pool.name}`} label={`Copy runs-on for ${pool.name}`} variant="outline" />
-            </li>
-          ))}
-        </ul>
-      )}
+      <QueryState query={pools} scope="section" errorTitle="Could not load the pools">
+        {(list) =>
+          list.length === 0 ? (
+            <p className="ghr:text-sm ghr:text-muted-foreground">No pools yet. Create one to get a runs-on value.</p>
+          ) : (
+            <ItemGroup>
+              {list.map((pool) => (
+                <Item key={pool.id} size="sm" variant="outline">
+                  <ItemContent>
+                    <ItemTitle>
+                      <InlineCode>runs-on: {pool.name}</InlineCode>
+                    </ItemTitle>
+                  </ItemContent>
+                  <ItemActions>
+                    {pool.enabled ? null : <StatusBadge tone="neutral">Disabled</StatusBadge>}
+                    <CopyButton value={`runs-on: ${pool.name}`} label={`Copy runs-on for ${pool.name}`} />
+                  </ItemActions>
+                </Item>
+              ))}
+            </ItemGroup>
+          )
+        }
+      </QueryState>
     </SectionCard>
   );
 }
@@ -154,19 +167,17 @@ function QueuedJobHelp() {
   return (
     <SectionCard title="If a job stays queued" description="The usual reasons, most likely first.">
       <ul className="ghr:list-inside ghr:list-disc ghr:space-y-1 ghr:text-sm ghr:text-muted-foreground">
+        <li>A runner takes 15 to 30 seconds to start, and longer the first time a node pulls the image.</li>
         <li>
-          A runner takes 15 to 30 seconds to start, and longer the first time a node pulls the image.
+          The pool shows an error on the Pools page. GitHub rejected the credentials, or Oakestra could not start the
+          runner.
         </li>
         <li>
-          The pool shows an error on the Pools page. GitHub rejected the credentials, or Oakestra could
-          not start the runner.
+          <InlineCode>runs-on</InlineCode> does not match the pool name exactly, or lists other labels next to it.
         </li>
         <li>
-          <code>runs-on</code> does not match the pool name exactly, or lists other labels next to it.
-        </li>
-        <li>
-          The repository is public. GitHub keeps public repositories away from an organization's
-          runners until you allow them in the runner group settings.
+          The repository is public. GitHub keeps public repositories away from an organization&apos;s runners until you
+          allow them in the runner group settings.
         </li>
         <li>The pool already runs as many jobs as its max runners allows.</li>
       </ul>
@@ -179,12 +190,12 @@ function Limitations() {
     <SectionCard title="Limitations" description="What this version does not do yet.">
       <ul className="ghr:list-inside ghr:list-disc ghr:space-y-1 ghr:text-sm ghr:text-muted-foreground">
         <li>
-          Jobs cannot use <code>container:</code>, service containers, Docker actions or{' '}
-          <code>docker build</code>.
+          Jobs cannot use <InlineCode>container:</InlineCode>, service containers, Docker actions or{' '}
+          <InlineCode>docker build</InlineCode>.
         </li>
         <li>
-          Runners use the minimal official runner image, not the full ubuntu-latest toolset. Install
-          what a job needs in a step.
+          Runners use the minimal official runner image, not the full ubuntu-latest toolset. Install what a job needs
+          in a step.
         </li>
         <li>CPU and memory of a pool guide scheduling. They are not enforced as limits.</li>
       </ul>
@@ -197,34 +208,30 @@ export default function OverviewPage() {
   const addonPath = useAddonPath();
 
   return (
-    <div className="ghr:space-y-6">
-      <PageHeader
-        title="GitHub runners"
-        description="Run GitHub Actions jobs on your Oakestra cluster. Each job gets a fresh runner container."
-        actions={
-          <Button asChild variant="outline">
-            <Link to={addonPath('runners')}>View runners</Link>
-          </Button>
-        }
-      />
-      {status.isError ? (
-        <QueryError title="Could not load the status" error={status.error} onRetry={() => void status.refetch()} />
-      ) : null}
-      {status.data ? (
-        <>
-          <StatGroup>
-            <StatCard label="Pending runners" value={status.data.runners.pending} hint="Starting on Oakestra" />
-            <StatCard label="Idle runners" value={status.data.runners.idle} hint="Waiting for a job" />
-            <StatCard label="Busy runners" value={status.data.runners.busy} hint="Running a job" />
-          </StatGroup>
-          <SetupChecklist status={status.data} />
-        </>
-      ) : status.isPending ? (
-        <Skeleton className="ghr:h-48 ghr:w-full" />
-      ) : null}
+    <Page
+      title="GitHub runners"
+      description="Run GitHub Actions jobs on your Oakestra cluster. Each job gets a fresh runner container."
+      actions={
+        <Button asChild variant="outline">
+          <Link to={addonPath('runners')}>View runners</Link>
+        </Button>
+      }
+    >
+      <QueryState query={status} skeleton="cards" errorTitle="Could not load the status">
+        {(data) => (
+          <>
+            <StatGroup>
+              <StatCard label="Pending runners" value={data.runners.pending} hint="Starting on Oakestra" />
+              <StatCard label="Idle runners" value={data.runners.idle} hint="Waiting for a job" />
+              <StatCard label="Busy runners" value={data.runners.busy} hint="Running a job" />
+            </StatGroup>
+            <SetupChecklist status={data} />
+          </>
+        )}
+      </QueryState>
       <RunsOnSnippets />
       <QueuedJobHelp />
       <Limitations />
-    </div>
+    </Page>
   );
 }

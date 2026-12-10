@@ -1,70 +1,93 @@
-import { fireEvent, screen, waitFor } from '@testing-library/react';
+import { createFakeBackend, deferred, renderInHost } from '@oakestra/dashboard-sdk/testing';
+import { screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 
-import { deferred, errorResponse, fakeBackend, pool, readyConnection, renderPage } from '../test/host';
+import { errorResponse, host, pool, readyConnection } from '../test/fixtures';
 import PoolsPage from './PoolsPage';
 
 const routes = {
-  'GET /pools': [{ ...pool, last_error: 'scale set rejected the name' }],
-  'GET /connections': [readyConnection],
-  'GET /clusters': [],
+  'GET /pools': () => [{ ...pool, last_error: 'scale set rejected the name' }],
+  'GET /connections': () => [readyConnection],
+  'GET /clusters': () => [],
 };
 
 describe('PoolsPage', () => {
-  it('shows a pool last_error in the table', async () => {
-    const { addonFetch } = fakeBackend(routes);
-    renderPage(<PoolsPage />, { addonFetch });
+  it('shows a pool last_error in the list', async () => {
+    renderInHost(<PoolsPage />, { ...host(), backend: createFakeBackend(routes) });
 
-    expect(await screen.findByText('scale set rejected the name')).toBeTruthy();
-    expect(screen.getByText('Error')).toBeTruthy();
+    expect(await screen.findByText('scale set rejected the name')).toBeInTheDocument();
+    expect(screen.getByText('Error')).toBeInTheDocument();
   });
 
   it('resolves connection names that arrive after the pools', async () => {
     const connections = deferred<unknown>();
-    const { addonFetch } = fakeBackend({ ...routes, 'GET /connections': () => connections.promise });
-    renderPage(<PoolsPage />, { addonFetch });
+    renderInHost(<PoolsPage />, {
+      ...host(),
+      backend: createFakeBackend({ ...routes, 'GET /connections': () => connections.promise }),
+    });
 
-    expect(await screen.findByText('c1')).toBeTruthy();
+    expect(await screen.findByText('c1')).toBeInTheDocument();
     connections.resolve([readyConnection]);
-    expect(await screen.findByText('acme')).toBeTruthy();
+    expect(await screen.findByText('acme')).toBeInTheDocument();
   });
 
   it('disables creating and changing pools for non-admins', async () => {
-    const { addonFetch } = fakeBackend(routes);
-    renderPage(<PoolsPage />, { addonFetch, admin: false });
+    renderInHost(<PoolsPage />, { ...host({ admin: false }), backend: createFakeBackend(routes) });
 
-    const create = screen.getByRole('button', { name: /Create pool/ }) as HTMLButtonElement;
-    expect(create.disabled).toBe(true);
+    const create = screen.getByRole('button', { name: /Create pool/ });
+    expect(create).toBeDisabled();
     expect(create.title).toMatch(/administrators/);
-    expect(await screen.findByText(/only administrators can change it/)).toBeTruthy();
+    expect(await screen.findByText(/only administrators can change it/)).toBeInTheDocument();
   });
 
   it('opens the create dialog for admins', async () => {
-    const { addonFetch } = fakeBackend(routes);
-    renderPage(<PoolsPage />, { addonFetch });
+    const user = userEvent.setup();
+    renderInHost(<PoolsPage />, { ...host(), backend: createFakeBackend(routes) });
 
-    const create = screen.getByRole('button', { name: /Create pool/ }) as HTMLButtonElement;
-    expect(create.disabled).toBe(false);
-    fireEvent.click(create);
-    expect(await screen.findByRole('dialog')).toBeTruthy();
+    const create = screen.getByRole('button', { name: /Create pool/ });
+    expect(create).toBeEnabled();
+    await user.click(create);
+    expect(await screen.findByRole('dialog')).toBeInTheDocument();
   });
 
-  it('reports a 403 from the backend', async () => {
-    const backend = fakeBackend({
+  it('reports a 403 from the backend in the dialog, which stays open', async () => {
+    const user = userEvent.setup();
+    const backend = createFakeBackend({
       ...routes,
-      'POST /pools': errorResponse(403, 'forbidden', 'admin role required'),
+      'POST /pools': () => errorResponse(403, 'forbidden', 'the Admin role is required'),
     });
-    const view = renderPage(<PoolsPage />, { addonFetch: backend.addonFetch });
+    const { notify } = renderInHost(<PoolsPage />, { ...host(), backend });
 
-    fireEvent.click(screen.getByRole('button', { name: /Create pool/ }));
-    await waitFor(() =>
-      expect((screen.getByLabelText('Connection').textContent ?? '').includes('acme')).toBe(true),
-    );
-    fireEvent.click(screen.getByRole('button', { name: 'Create pool', hidden: false }));
+    await user.click(screen.getByRole('button', { name: /Create pool/ }));
+    const dialog = await screen.findByRole('dialog');
+    await waitFor(() => expect(within(dialog).getByLabelText('Connection')).toHaveTextContent('acme'));
+    await user.click(within(dialog).getByRole('button', { name: 'Create pool' }));
 
-    await waitFor(() => expect(view.notify.calls.at(-1)).toMatchObject({ level: 'error' }));
-    expect(view.notify.calls.at(-1)?.message).toMatch(/administrators/);
-    // The dialog stays open so nothing typed is lost.
-    expect(screen.getByRole('dialog')).toBeTruthy();
+    expect(await within(dialog).findByText('Could not create the pool')).toBeInTheDocument();
+    expect(within(dialog).getByText('the Admin role is required')).toBeInTheDocument();
+    // The dialog shows the failure, so nothing is toasted on top; nothing typed is lost.
+    expect(notify.calls).toEqual([]);
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+  });
+
+  it('toasts a failed delete exactly once', async () => {
+    const user = userEvent.setup();
+    const backend = createFakeBackend({
+      ...routes,
+      'DELETE /pools/:id': () => errorResponse(500, 'internal', 'internal error'),
+    });
+    const { notify } = renderInHost(<PoolsPage />, { ...host(), backend });
+
+    await user.click(await screen.findByRole('button', { name: /Actions for/ }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Delete' }));
+    await user.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Delete' }));
+
+    // The dialog closes once the mutation settled, after every error handler ran.
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
+    expect(notify.calls).toEqual([
+      { level: 'error', message: 'Could not delete the pool', options: { description: 'internal error' } },
+    ]);
+    expect(backend.calls).toContainEqual({ method: 'DELETE', path: '/pools/p1' });
   });
 });

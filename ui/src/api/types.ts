@@ -91,7 +91,7 @@ export interface JobPage {
 
 export interface OakestraStatus {
   configured: boolean;
-  source?: 'env' | 'stored' | string;
+  source?: 'env' | 'stored';
   username?: string;
   organization?: string;
   ok: boolean;

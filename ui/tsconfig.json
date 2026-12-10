@@ -24,13 +24,13 @@
     "types": [
       "vite/client",
       "node",
-      "@oakestra/dashboard-sdk/vite/client"
+      "@oakestra/dashboard-sdk/vite/client",
+      "@testing-library/jest-dom/vitest"
     ],
     "jsx": "react-jsx"
   },
   "include": [
     "src",
-    "vite.config.ts",
-    "vitest.config.ts"
+    "vite.config.ts"
   ]
 }
