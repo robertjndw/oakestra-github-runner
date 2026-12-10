@@ -8,7 +8,7 @@ architecture.
 
 ```sh
 go vet ./... && go test -race ./...     # backend
-cd ui && pnpm typecheck && pnpm test    # UI
+cd ui && pnpm typecheck && pnpm lint && pnpm test    # UI
 cd ui && pnpm build                     # also enforces the ghr: class prefix
 make build                              # UI bundle copied into internal/webui/dist, then the binary
 make run                                # backend on :8080, GHR_AUTH=off
@@ -29,7 +29,9 @@ make run                                # backend on :8080, GHR_AUTH=off
 - Removing a runner that may be idle: remove the GitHub registration first and only delete the
   Oakestra service if that succeeded, otherwise a job that was just assigned gets killed.
 - UI: every Tailwind class carries the `ghr:` prefix, no global CSS, backend calls go through
-  `useAddonApi()`, the addon id comes from `virtual:oakestra-addon`.
+  `useAddonClient()` and writes through `useAddonMutation` (forms pass `errorMessage: false` and
+  show the error themselves, so a failure is never toasted twice), the addon id comes from
+  `virtual:oakestra-addon`.
 
 ## Oakestra API traps
 

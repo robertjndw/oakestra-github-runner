@@ -4,28 +4,47 @@ import {
   AlertDescription,
   Button,
   ConfirmDialog,
-  DropdownMenuItem,
+  DisabledReason,
   EmptyState,
-  PageHeader,
+  InlineCode,
+  Item,
+  ItemActions,
+  ItemContent,
+  ItemDescription,
+  ItemTitle,
+  MetaList,
+  Page,
+  QueryState,
   RowMenu,
-  StatusBadge,
+  RowMenuItem,
+  formatMegabytes,
+  plural,
 } from '@oakestra/ui';
-import { createDataTableColumnHelper, DataTable } from '@oakestra/ui/data-table';
-import { LayersIcon, PlusIcon, TriangleAlertIcon } from 'lucide-react';
+import { DataList } from '@oakestra/ui/data-table';
+import { LayersIcon, PlusIcon } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router';
 
 import { useConnections, useDeletePool, usePools } from '../api/hooks';
 import type { Pool } from '../api/types';
-import { QueryError } from '../components/QueryError';
 import { READ_ONLY_REASON, ReadOnlyNotice, useCanWrite } from '../components/permissions';
+import { PoolStatusBadge } from '../components/status';
 import { useConnectionNames } from '../components/use-names';
-import { formatMemory } from '../lib/format';
 import { PoolDialog } from './PoolDialog';
 
 type PoolRow = Pool & { connection_name: string };
 
-const column = createDataTableColumnHelper<PoolRow>();
+// Module scope: DataList rebuilds its rows when these change.
+const searchValue = (pool: PoolRow) => `${pool.name} ${pool.connection_name} ${pool.cluster ?? ''}`;
+const sortOptions = [
+  { id: 'name', label: 'Name', value: (pool: PoolRow) => pool.name },
+  { id: 'connection', label: 'Connection', value: (pool: PoolRow) => pool.connection_name },
+] as const;
+
+function placement(pool: Pool): string {
+  if (!pool.cluster) return 'Any cluster';
+  return pool.node ? `${pool.cluster} / ${pool.node}` : pool.cluster;
+}
 
 export default function PoolsPage() {
   const pools = usePools();
@@ -49,122 +68,108 @@ export default function PoolsPage() {
     [pools.data, connectionName],
   );
 
-  const columns = useMemo(
-    () =>
-      column.columns([
-        column.accessor('name', {
-          header: 'Name',
-          cell: (info) => (
-            <div className="ghr:min-w-0 ghr:space-y-1">
-              <span className="ghr:font-mono ghr:text-sm">{info.getValue()}</span>
-              {info.row.original.last_error ? (
-                <p className="ghr:flex ghr:max-w-md ghr:items-start ghr:gap-1.5 ghr:text-xs ghr:text-destructive">
-                  <TriangleAlertIcon aria-hidden className="ghr:mt-0.5 ghr:size-3.5 ghr:shrink-0" />
-                  <span>{info.row.original.last_error}</span>
-                </p>
-              ) : null}
-            </div>
-          ),
-        }),
-        column.accessor('connection_name', { id: 'connection', header: 'Connection' }),
-        column.accessor('vcpus', { header: 'vCPUs', meta: { numeric: true } }),
-        column.accessor((pool) => formatMemory(pool.memory_mb), { id: 'memory', header: 'Memory' }),
-        column.accessor((pool) => pool.arch || 'any', { id: 'arch', header: 'Arch' }),
-        column.accessor('max_runners', { header: 'Max runners', meta: { numeric: true } }),
-        column.accessor((pool) => (pool.cluster ? `${pool.cluster}${pool.node ? ` / ${pool.node}` : ''}` : 'Any'), {
-          id: 'placement',
-          header: 'Placement',
-        }),
-        column.accessor('enabled', {
-          header: 'Status',
-          cell: (info) =>
-            info.row.original.last_error ? (
-              <StatusBadge tone="destructive">Error</StatusBadge>
-            ) : info.getValue() ? (
-              <StatusBadge tone="success">Enabled</StatusBadge>
-            ) : (
-              <StatusBadge tone="neutral">Disabled</StatusBadge>
-            ),
-        }),
-        column.display({
-          id: 'actions',
-          header: () => <span className="ghr:sr-only">Actions</span>,
-          cell: (info) => (
-            <RowMenu label={`Actions for ${info.row.original.name}`} size="icon-sm">
-              <DropdownMenuItem disabled={!canWrite} onSelect={() => setEditing(info.row.original)}>
-                Edit
-              </DropdownMenuItem>
-              <DropdownMenuItem
-                variant="destructive"
-                disabled={!canWrite}
-                onSelect={() => setDeleting(info.row.original)}
-              >
-                Delete
-              </DropdownMenuItem>
-            </RowMenu>
-          ),
-        }),
-      ]),
-    [canWrite],
-  );
+  const hasReadyConnection = connections.data?.some((connection) => connection.status === 'ready');
 
   const createButton = (
-    <Button disabled={!canWrite} title={canWrite ? undefined : READ_ONLY_REASON} onClick={() => setEditing('new')}>
-      <PlusIcon aria-hidden /> Create pool
-    </Button>
+    <DisabledReason reason={canWrite ? undefined : READ_ONLY_REASON}>
+      <Button disabled={!canWrite} onClick={() => setEditing('new')}>
+        <PlusIcon aria-hidden /> Create pool
+      </Button>
+    </DisabledReason>
   );
 
   return (
-    <div className="ghr:space-y-6">
-      <PageHeader
-        title="Pools"
-        description="Each pool is one runner size. Workflows pick a pool with its name in runs-on."
-        actions={createButton}
-      />
+    <Page
+      title="Pools"
+      description="Each pool is one runner size. Workflows pick a pool with its name in runs-on."
+      actions={createButton}
+    >
       {canWrite ? null : <ReadOnlyNotice what="the pools" />}
       <Alert variant="info">
         <AlertDescription>
           {/* AlertDescription is a grid, so bare text and inline elements would each get a row. */}
           <p>
             CPU and memory guide scheduling on Oakestra. They are not enforced as limits. Jobs
-            cannot use <code>container:</code>, service containers, Docker actions or{' '}
-            <code>docker build</code>.
+            cannot use <InlineCode>container:</InlineCode>, service containers, Docker actions or{' '}
+            <InlineCode>docker build</InlineCode>.
           </p>
         </AlertDescription>
       </Alert>
-      {pools.isError ? (
-        <QueryError title="Could not load the pools" error={pools.error} onRetry={() => void pools.refetch()} />
-      ) : null}
-      <DataTable
-        label="Pools"
-        columns={columns}
-        data={rows}
-        isLoading={pools.isPending}
-        getRowId={(pool) => pool.id}
-        emptyState={
-          <EmptyState
-            icon={<LayersIcon aria-hidden />}
-            title="No pools yet"
-            description={
-              connections.data?.some((connection) => connection.status === 'ready')
-                ? 'Create a pool to get a runs-on value for your workflows.'
-                : 'Connect GitHub first, then create a pool.'
+      <QueryState query={pools} skeleton="list" errorTitle="Could not load the pools">
+        {() => (
+          <DataList
+            label="Pools"
+            noun="pool"
+            data={rows}
+            getRowId={(pool) => pool.id}
+            searchValue={searchValue}
+            searchPlaceholder="Search pools"
+            sortOptions={sortOptions}
+            emptyState={
+              <EmptyState
+                icon={<LayersIcon aria-hidden />}
+                title="No pools yet"
+                description={
+                  hasReadyConnection
+                    ? 'Create a pool to get a runs-on value for your workflows.'
+                    : 'Connect GitHub first, then create a pool.'
+                }
+                actions={
+                  hasReadyConnection ? (
+                    createButton
+                  ) : (
+                    <Button asChild variant="outline">
+                      <Link to={addonPath('settings')}>Open settings</Link>
+                    </Button>
+                  )
+                }
+              />
             }
-            action={
-              connections.data?.some((connection) => connection.status === 'ready') ? (
-                createButton
-              ) : (
-                <Button asChild variant="outline">
-                  <Link to={addonPath('settings')}>Open settings</Link>
-                </Button>
-              )
-            }
+            renderItem={(pool) => (
+              <Item>
+                <ItemContent>
+                  <ItemTitle className="ghr:font-mono">{pool.name}</ItemTitle>
+                  {pool.last_error ? (
+                    <ItemDescription className="ghr:text-destructive">{pool.last_error}</ItemDescription>
+                  ) : null}
+                  <MetaList size="xs">
+                    <span>{pool.connection_name}</span>
+                    <span>
+                      {pool.vcpus} vCPU, {formatMegabytes(pool.memory_mb)}
+                    </span>
+                    <span>{pool.arch || 'Any architecture'}</span>
+                    <span>Up to {plural(pool.max_runners, 'runner')}</span>
+                    <span>{placement(pool)}</span>
+                  </MetaList>
+                </ItemContent>
+                <ItemActions>
+                  <PoolStatusBadge pool={pool} />
+                  <RowMenu label={`Actions for ${pool.name}`} size="icon-sm">
+                    <RowMenuItem
+                      disabled={!canWrite}
+                      disabledReason={READ_ONLY_REASON}
+                      onSelect={() => setEditing(pool)}
+                    >
+                      Edit
+                    </RowMenuItem>
+                    <RowMenuItem
+                      variant="destructive"
+                      disabled={!canWrite}
+                      disabledReason={READ_ONLY_REASON}
+                      onSelect={() => setDeleting(pool)}
+                    >
+                      Delete
+                    </RowMenuItem>
+                  </RowMenu>
+                </ItemActions>
+              </Item>
+            )}
           />
-        }
-      />
+        )}
+      </QueryState>
       {editing ? (
         <PoolDialog
-          // A fresh form state per pool, and per opening of the dialog.
+          // A fresh form per pool, and per opening of the dialog.
           key={editing === 'new' ? 'new' : editing.id}
           open
           pool={editing === 'new' ? undefined : editing}
@@ -178,16 +183,18 @@ export default function PoolsPage() {
         onOpenChange={(open) => {
           if (!open) setDeleting(null);
         }}
-        title={`Delete ${deleting?.name ?? 'pool'}?`}
+        title={deleting ? `Delete pool ${deleting.name}?` : 'Delete the pool?'}
         description="Its runners are removed right away, so jobs running on them fail. Workflows that still use the name in runs-on stay queued. To let running jobs finish, disable the pool instead and delete it later."
         confirmLabel="Delete pool"
+        pendingLabel="Deleting..."
         destructive
         pending={deletePool.isPending}
         onConfirm={() => {
           if (!deleting) return;
-          deletePool.mutate(deleting.id, { onSuccess: () => setDeleting(null) });
+          // Closes either way: a failure is toasted by the mutation.
+          deletePool.mutate(deleting.id, { onSettled: () => setDeleting(null) });
         }}
       />
-    </div>
+    </Page>
   );
 }

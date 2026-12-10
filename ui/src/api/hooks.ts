@@ -1,14 +1,7 @@
-import { addonQueryKey, useNotify } from '@oakestra/dashboard-sdk';
-import {
-  keepPreviousData,
-  useInfiniteQuery,
-  useMutation,
-  useQuery,
-  useQueryClient,
-} from '@tanstack/react-query';
+import { addonQueryKey, useAddonClient, useAddonMutation } from '@oakestra/dashboard-sdk';
+import { keepPreviousData, useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { ADDON_ID } from 'virtual:oakestra-addon';
 
-import { errorMessage, useSend } from './client';
 import type {
   AppManifest,
   Cluster,
@@ -36,20 +29,26 @@ const keys = {
   installations: (id: string) => addonQueryKey(ADDON_ID, 'installations', id),
 };
 
+// Config changes are rare and touch status, pools and connections at once, so every write
+// refreshes all of this addon's queries instead of tracking which ones depend on what.
+const EVERYTHING = [keys.all()];
+
+const segment = encodeURIComponent;
+
 export function useStatus() {
-  const send = useSend();
+  const client = useAddonClient();
   return useQuery({
     queryKey: keys.status(),
-    queryFn: ({ signal }) => send<Status>('GET', '/status', undefined, signal),
+    queryFn: ({ signal }) => client.get<Status>('/status', { signal }),
     refetchInterval: POLL_MS,
   });
 }
 
 export function useRunners() {
-  const send = useSend();
+  const client = useAddonClient();
   return useQuery({
     queryKey: keys.runners(),
-    queryFn: ({ signal }) => send<Runner[]>('GET', '/runners', undefined, signal),
+    queryFn: ({ signal }) => client.get<Runner[]>('/runners', { signal }),
     refetchInterval: POLL_MS,
   });
 }
@@ -57,16 +56,20 @@ export function useRunners() {
 const JOBS_PAGE_SIZE = 50;
 
 export function useJobs(poolId: string, result: string) {
-  const send = useSend();
+  const client = useAddonClient();
   return useInfiniteQuery({
     queryKey: keys.jobs(poolId, result),
-    queryFn: ({ pageParam, signal }) => {
-      const params = new URLSearchParams({ limit: String(JOBS_PAGE_SIZE) });
-      if (poolId) params.set('pool_id', poolId);
-      if (result) params.set('result', result);
-      if (pageParam) params.set('before', pageParam);
-      return send<JobPage>('GET', `/jobs?${params}`, undefined, signal);
-    },
+    queryFn: ({ pageParam, signal }) =>
+      client.get<JobPage>('/jobs', {
+        signal,
+        // The backend reads an empty parameter as a filter for the empty value, so leave them out.
+        query: {
+          limit: JOBS_PAGE_SIZE,
+          pool_id: poolId || undefined,
+          result: result || undefined,
+          before: pageParam || undefined,
+        },
+      }),
     initialPageParam: '',
     getNextPageParam: (last) => last.next || undefined,
     placeholderData: keepPreviousData,
@@ -76,126 +79,129 @@ export function useJobs(poolId: string, result: string) {
 }
 
 export function usePools() {
-  const send = useSend();
+  const client = useAddonClient();
   return useQuery({
     queryKey: keys.pools(),
-    queryFn: ({ signal }) => send<Pool[]>('GET', '/pools', undefined, signal),
+    queryFn: ({ signal }) => client.get<Pool[]>('/pools', { signal }),
   });
 }
 
 export function useConnections() {
-  const send = useSend();
+  const client = useAddonClient();
   return useQuery({
     queryKey: keys.connections(),
-    queryFn: ({ signal }) => send<Connection[]>('GET', '/connections', undefined, signal),
+    queryFn: ({ signal }) => client.get<Connection[]>('/connections', { signal }),
   });
 }
 
 export function useClusters() {
-  const send = useSend();
+  const client = useAddonClient();
   return useQuery({
     queryKey: keys.clusters(),
-    queryFn: ({ signal }) => send<Cluster[]>('GET', '/clusters', undefined, signal),
+    queryFn: ({ signal }) => client.get<Cluster[]>('/clusters', { signal }),
     // Names are a nicety, so callers fall back to ids when this fails and a retry only delays that.
     retry: false,
     staleTime: 30_000,
   });
 }
 
-export function useInstallations(connectionId: string | undefined) {
-  const send = useSend();
+export function useInstallations(connectionId: string) {
+  const client = useAddonClient();
   return useQuery({
-    queryKey: keys.installations(connectionId ?? ''),
+    queryKey: keys.installations(connectionId),
     queryFn: ({ signal }) =>
-      send<Installation[]>('GET', `/connections/${encodeURIComponent(connectionId ?? '')}/installations`, undefined, signal),
-    enabled: connectionId !== undefined,
+      client.get<Installation[]>(`/connections/${segment(connectionId)}/installations`, { signal }),
     retry: false,
   });
 }
 
-/**
- * A mutation that refetches everything of this addon afterwards and reports failures as a toast.
- * Config changes are rare, so refreshing all queries is simpler than tracking dependencies.
- */
-function useWrite<TVars, TResult>(
-  run: (send: ReturnType<typeof useSend>, vars: TVars) => Promise<TResult>,
-  success?: string,
-) {
-  const send = useSend();
-  const notify = useNotify();
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: (vars: TVars) => run(send, vars),
-    onSuccess: () => {
-      if (success) notify.success(success);
-    },
-    onError: (error) => notify.error(errorMessage(error)),
-    onSettled: () => queryClient.invalidateQueries({ queryKey: keys.all() }),
+/** For the pool dialog, which shows a failure itself. */
+export function useSavePool() {
+  const client = useAddonClient();
+  return useAddonMutation({
+    mutationFn: ({ id, input }: { id?: string; input: PoolInput }) =>
+      id
+        ? client.put<Pool>(`/pools/${segment(id)}`, { body: input })
+        : client.post<Pool>('/pools', { body: input }),
+    errorMessage: false,
+    success: (_, { id }) => (id ? 'Pool saved' : 'Pool created'),
+    invalidate: EVERYTHING,
   });
 }
 
-export function useSavePool() {
-  return useWrite(
-    (send, vars: { id?: string; input: PoolInput }) =>
-      vars.id
-        ? send<Pool>('PUT', `/pools/${encodeURIComponent(vars.id)}`, vars.input)
-        : send<Pool>('POST', '/pools', vars.input),
-  );
-}
-
 export function useDeletePool() {
-  return useWrite(
-    (send, id: string) => send<void>('DELETE', `/pools/${encodeURIComponent(id)}`),
-    'Pool deleted',
-  );
+  const client = useAddonClient();
+  return useAddonMutation({
+    mutationFn: (id: string) => client.delete(`/pools/${segment(id)}`),
+    errorMessage: 'Could not delete the pool',
+    success: 'Pool deleted',
+    invalidate: EVERYTHING,
+  });
 }
 
+/** For the confirm dialog, which keeps the reason on screen instead of toasting it. */
 export function useDeleteConnection() {
-  return useWrite(
-    (send, id: string) => send<void>('DELETE', `/connections/${encodeURIComponent(id)}`),
-    'Connection deleted',
-  );
+  const client = useAddonClient();
+  return useAddonMutation({
+    mutationFn: (id: string) => client.delete(`/connections/${segment(id)}`),
+    errorMessage: false,
+    success: 'Connection deleted',
+    invalidate: EVERYTHING,
+  });
 }
 
+/** The writes of the settings form, which shows their failures itself. */
 export function useCreateTokenConnection() {
-  return useWrite(
-    (send, input: { name: string; config_url: string; token: string }) =>
-      send<Connection>('POST', '/connections', input),
-    'Connection created',
-  );
+  const client = useAddonClient();
+  return useAddonMutation({
+    mutationFn: (body: { name: string; config_url: string; token: string }) =>
+      client.post<Connection>('/connections', { body }),
+    errorMessage: false,
+    success: 'Connection created',
+    invalidate: EVERYTHING,
+  });
 }
 
 export function useStartAppManifest() {
-  return useWrite(
-    (send, input: { name: string; config_url: string; redirect_url: string }) =>
-      send<AppManifest>('POST', '/github/app-manifest', input),
-  );
-}
-
-export function useCompleteAppManifest() {
-  return useWrite(
-    (send, input: { state: string; code: string }) =>
-      send<Connection>('POST', '/github/app-manifest/complete', input),
-    'GitHub App created',
-  );
-}
-
-export function useSelectInstallation() {
-  return useWrite(
-    (send, input: { connectionId: string; installationId: number }) =>
-      send<Connection>(
-        'PUT',
-        `/connections/${encodeURIComponent(input.connectionId)}/installation`,
-        { installation_id: input.installationId },
-      ),
-    'Installation selected',
-  );
+  const client = useAddonClient();
+  return useAddonMutation({
+    mutationFn: (body: { name: string; config_url: string; redirect_url: string }) =>
+      client.post<AppManifest>('/github/app-manifest', { body }),
+    errorMessage: false,
+  });
 }
 
 export function useSaveOakestraCredentials() {
-  return useWrite(
-    (send, input: { username: string; password: string; organization?: string }) =>
-      send<OakestraStatus>('PUT', '/oakestra-credentials', input),
-    'Oakestra credentials saved',
-  );
+  const client = useAddonClient();
+  return useAddonMutation({
+    mutationFn: (body: { username: string; password: string; organization?: string }) =>
+      client.put<OakestraStatus>('/oakestra-credentials', { body }),
+    errorMessage: false,
+    success: 'Oakestra credentials saved',
+    invalidate: EVERYTHING,
+  });
+}
+
+export function useCompleteAppManifest() {
+  const client = useAddonClient();
+  return useAddonMutation({
+    mutationFn: (body: { state: string; code: string }) =>
+      client.post<Connection>('/github/app-manifest/complete', { body }),
+    errorMessage: 'Could not finish the GitHub App setup',
+    success: 'GitHub App created',
+    invalidate: EVERYTHING,
+  });
+}
+
+export function useSelectInstallation() {
+  const client = useAddonClient();
+  return useAddonMutation({
+    mutationFn: ({ connectionId, installationId }: { connectionId: string; installationId: number }) =>
+      client.put<Connection>(`/connections/${segment(connectionId)}/installation`, {
+        body: { installation_id: installationId },
+      }),
+    errorMessage: 'Could not use the installation',
+    success: 'Installation selected',
+    invalidate: EVERYTHING,
+  });
 }

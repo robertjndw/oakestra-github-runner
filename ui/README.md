@@ -5,7 +5,8 @@ loads with Module Federation. The Go backend embeds the built `dist/` and serves
 `/api`, so there is no separate UI container.
 
 Pages: overview (setup checklist, runner counts, `runs-on` snippets), runners, jobs, pools and
-settings (GitHub connections, GitHub App wizard, token form, Oakestra service user). It also adds
+settings (connection status with the GitHub App installation step, and one form for the
+Oakestra service user and a new GitHub connection by App or token). It also adds
 a "busy runners" tile to the dashboard overview and a runner list to the cluster page.
 
 ## Install
@@ -23,7 +24,8 @@ pnpm install
 
 ```sh
 pnpm typecheck
-pnpm test
+pnpm lint       # the dashboard's addon preset (@oakestra/eslint-config), prefix ghr
+pnpm test       # Vitest settings come from oakestraAddon() in vite.config.ts
 pnpm build      # also fails when a class lacks the ghr: prefix
 ```
 
@@ -96,7 +98,7 @@ Notes:
   you use the same name in the override and in `ADDON_ASSETS`.
 - `ADDON_ASSETS` is a dev-server setting of the dashboard. Without it, calls to the backend
   answer 404 with a hint.
-- The GitHub App wizard sends the browser to GitHub and back to the URL of the settings page
+- Saving a new GitHub App connection sends the browser to GitHub and back to the URL of the settings page
   (`http://localhost:5173/addons/github-runner/settings` in development). It has only been run
   against fake backends in the tests, not against GitHub.
 
@@ -105,13 +107,13 @@ Notes:
 ```text
 src/index.tsx             defineAddon: routes, nav, widgets; pages are lazy() chunks
 src/addon.css             Tailwind with prefix(ghr), tokens come from the shell
-src/api/                  types (mirror of internal/core), fetch client, TanStack Query hooks
+src/api/                  types (mirror of internal/core), queries and mutations on useAddonClient()
 src/pages/                Overview, Runners, Jobs, Pools (+ PoolDialog), Settings
-src/settings/             connections list, GitHub App wizard, token form, Oakestra user
+src/settings/             connection status (actions as buttons) and the settings form
 src/widgets/              home stat tile and cluster page card
-src/components/           badges, permission helpers, error alert
-src/lib/                  pool validation and name proposal, formatting, manifest form post
-src/test/                 test setup and a fake addon backend
+src/components/           status badges, permission helpers, name lookups
+src/lib/                  pool form schema and name proposal, error helpers, manifest form post
+src/test/                 fixtures shared by the tests (the fake backend is the SDK's createFakeBackend)
 ```
 
 Every Tailwind class carries the `ghr:` prefix, including those passed to `@oakestra/ui`
