@@ -22,8 +22,8 @@ jobs:
       - run: go vet ./...
       - run: go test -race ./...
 
-  # The UI's @oakestra/* dependencies come from GitHub Packages, which needs a token even for
-  # public packages. pnpm only reads it from the user npmrc, which setup-node writes.
+  # @oakestra/* comes from GitHub Packages, which needs a token even for public packages.
+  # setup-node writes it to a user-level .npmrc because pnpm ignores credentials in the repo's.
   ui:
     runs-on: ubuntu-latest
     permissions:
@@ -42,14 +42,15 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 24
-          registry-url: https://npm.pkg.github.com
-          scope: "@oakestra"
           cache: pnpm
           cache-dependency-path: ui/pnpm-lock.yaml
+          registry-url: https://npm.pkg.github.com
+          scope: "@oakestra"
       - run: pnpm install --frozen-lockfile
       - run: pnpm typecheck
+      - run: pnpm lint
       - run: pnpm test
-      # No build here: the image job runs the same pnpm build.
+      - run: pnpm build
 
   image:
     needs: [backend, ui]
@@ -88,7 +89,7 @@ jobs:
         uses: docker/build-push-action@v7
         with:
           context: .
-          secrets: node_auth_token=${{ secrets.GITHUB_TOKEN }}
+          secrets: NODE_AUTH_TOKEN=${{ secrets.GITHUB_TOKEN }}
           build-args: VERSION=${{ steps.meta.outputs.version }}
           platforms: linux/amd64,linux/arm64
           push: ${{ github.event_name != 'pull_request' }}

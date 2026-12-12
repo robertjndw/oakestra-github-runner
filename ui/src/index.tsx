@@ -28,6 +28,10 @@ export default defineAddon({
     // Not limited to admins: everyone can read the setup state, the writes are disabled for them.
     { path: 'settings', crumb: 'Settings', Component: SettingsPage },
   ],
+  settings: {
+    path: 'settings',
+    description: 'The Oakestra service user and the GitHub organizations and repositories runners serve.',
+  },
   contributions: {
     'nav.items': [
       {
