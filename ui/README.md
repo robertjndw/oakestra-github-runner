@@ -11,14 +11,20 @@ a "busy runners" tile to the dashboard overview and a runner list to the cluster
 
 ## Install
 
-`@oakestra/*` come from GitHub Packages, which wants a token even for public packages. pnpm
-ignores tokens in a repo `.npmrc`, so set one in your user config once, for example
-`pnpm config set //npm.pkg.github.com/:_authToken "$(gh auth token)"`, or export
-`NODE_AUTH_TOKEN` (the Makefile and Dockerfile of this repo do the latter).
+`@oakestra/*` comes from GitHub Packages, which needs a token even for public packages. pnpm
+ignores credentials in the repo's `.npmrc`, so set it once in your user config:
 
 ```sh
+pnpm config set --global //npm.pkg.github.com/:_authToken "$(gh auth token)"
 pnpm install
 ```
+
+`make image` passes the same token to the Docker build as the secret `NODE_AUTH_TOKEN`.
+
+To build against unreleased dashboard changes, run `pnpm pack:local` in dashboard-v2, then
+`pnpm deps:local` here. It installs the packed tarballs without touching `pnpm-workspace.yaml` or
+the lockfile; `pnpm deps:published` switches back. Set `DASHBOARD_DIR` if the dashboard isn't next
+to this repository.
 
 ## Checks
 

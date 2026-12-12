@@ -27,6 +27,6 @@ run:
 
 image:
 	NODE_AUTH_TOKEN=$$(gh auth token) docker buildx build \
-		--secret id=node_auth_token,env=NODE_AUTH_TOKEN \
+		--secret id=NODE_AUTH_TOKEN \
 		--build-arg VERSION=$(VERSION) --build-arg ADDON_ID=$(ADDON_ID) \
 		-t oakestra-github-runner:$(VERSION) .

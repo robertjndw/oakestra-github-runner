@@ -2,23 +2,23 @@
 #
 # One image: the Go binary serves the API and the embedded dashboard bundle.
 #
-# @oakestra/dashboard-sdk and @oakestra/ui come from GitHub Packages, which needs a token with
-# read:packages even for public packages. Pass it as a build secret so it stays out of the image:
+# @oakestra/* comes from GitHub Packages and needs a token. Pass it as a build secret so it stays
+# out of the image:
 #
-#   NODE_AUTH_TOKEN=$(gh auth token) docker buildx build \
-#     --secret id=node_auth_token,env=NODE_AUTH_TOKEN -t oakestra-github-runner .
+#   NODE_AUTH_TOKEN=$(gh auth token) docker buildx build --secret id=NODE_AUTH_TOKEN \
+#     -t oakestra-github-runner .
 
 # Both build stages produce platform-independent or cross-compiled output, so they run on the
 # build host's platform instead of under emulation.
 FROM --platform=$BUILDPLATFORM node:24-slim AS ui
 RUN npm install --global pnpm@12.16.1
-# pnpm ignores registry tokens in the repo's .npmrc, so it goes in the user config. This only
-# writes the placeholder, the real value comes from the secret mounted during install.
+# pnpm only expands ${VAR} in credentials from the user config. This writes the placeholder and the
+# secret mount below fills in the value.
 RUN printf '//npm.pkg.github.com/:_authToken=${NODE_AUTH_TOKEN}\n' > /root/.npmrc
 WORKDIR /work/ui
 COPY ui/package.json ui/pnpm-lock.yaml ui/pnpm-workspace.yaml ui/.npmrc ./
 RUN --mount=type=cache,id=pnpm,target=/root/.local/share/pnpm/store \
-    --mount=type=secret,id=node_auth_token,env=NODE_AUTH_TOKEN,required=true \
+    --mount=type=secret,id=NODE_AUTH_TOKEN,env=NODE_AUTH_TOKEN,required=true \
     pnpm install --frozen-lockfile
 COPY ui/ ./
 # The dashboard refuses a bundle whose id differs from the addon id the engine reports. That id
